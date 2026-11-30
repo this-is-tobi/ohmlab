@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.24.1](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.0...catalog-v0.24.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** update cnpg postgres images ([686c5a2](https://github.com/this-is-tobi/ohmlab/commit/686c5a24411cc24bda1bb87fe69ebf1059caba13))
+* **deps:** update helm release vault to v0.35.0 ([0304262](https://github.com/this-is-tobi/ohmlab/commit/0304262e0253f9dd37966a0712e6ec147ea308bf))
+* **deps:** update kube-prometheus-stack docker tag to v94.3.0 ([37ce419](https://github.com/this-is-tobi/ohmlab/commit/37ce419107ff5b95cd06c6edf8c306ef531fe733))
+
 ## [0.24.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.23.2...catalog-v0.24.0) (2026-11-28)
 
 
