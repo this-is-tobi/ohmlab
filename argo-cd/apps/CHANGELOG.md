@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.24.2](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.1...catalog-v0.24.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** update helm release argo-cd to v10.20.2 ([8e178ce](https://github.com/this-is-tobi/ohmlab/commit/8e178ce38c32048e53cdc02ec6876fbf2a150f41))
+* **deps:** update helm release argo-workflows to v2.0.20 ([be39c13](https://github.com/this-is-tobi/ohmlab/commit/be39c1352af26df4bfda1ffabeca98bb294038d6))
+* **deps:** update helm release coder to v2.40.0 ([b5aa685](https://github.com/this-is-tobi/ohmlab/commit/b5aa685ee28e13fdce1274189a96d5982b85edee))
+* **deps:** update helm release mattermost-team-edition to v6.6.113 ([275242c](https://github.com/this-is-tobi/ohmlab/commit/275242cc23321a91e7bdaf2747a917f0b8770348))
+* **deps:** update helm release teleport-cluster to v19.0.2 ([1608c2a](https://github.com/this-is-tobi/ohmlab/commit/1608c2a430dfbf0e176c0c0b659c976f96788c54))
+* **deps:** update kube-prometheus-stack docker tag to v94.4.0 ([4fa52dc](https://github.com/this-is-tobi/ohmlab/commit/4fa52dccae3a78d0bcc080471d4dcf6fe0aba3a0))
+
 ## [0.24.1](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.0...catalog-v0.24.1) (2026-11-30)
 
 
