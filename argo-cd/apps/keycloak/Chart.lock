@@ -1,7 +1,7 @@
 dependencies:
 - name: keycloak
   repository: oci://ghcr.io/cloudpirates-io/helm-charts
-  version: 0.22.4
+  version: 0.23.0
 - name: keycloak-config-cli
   repository: https://jkroepke.github.io/helm-charts
   version: 1.3.8
@@ -11,5 +11,5 @@ dependencies:
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.0
-digest: sha256:d1977d6a36b909807295221ddb6798431ac278400c884b7d64d3aaa15401378b
-generated: "2026-11-19T19:14:30.610798889Z"
+digest: sha256:9cca1124d13273006f16ed1ac68d03dc919b254a94a45de6d631646bc4c39c00
+generated: "2026-12-03T22:25:38.443252786Z"
