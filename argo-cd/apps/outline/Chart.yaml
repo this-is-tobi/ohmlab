@@ -9,7 +9,7 @@ dependencies:
   repository: https://community-charts.github.io/helm-charts
 - name: valkey
   alias: valkey
-  version: 0.26.1
+  version: 0.26.2
   repository: oci://ghcr.io/cloudpirates-io/helm-charts
 - name: cluster
   alias: cnpg
