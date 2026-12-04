@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.24.3](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.2...catalog-v0.24.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** update ghcr.io/this-is-tobi/ohmlab/controller docker tag to v0.11.3 ([fb14725](https://github.com/this-is-tobi/ohmlab/commit/fb147254fd835d9e43b9f110d6dd01d1cd2e0db1))
+* **deps:** update helm release argo-cd to v10.20.4 ([ee4152b](https://github.com/this-is-tobi/ohmlab/commit/ee4152b43f641d0d0b0d45e9640152e58c4f7f9e))
+* **deps:** update helm release loki to v21.6.5 ([06c4785](https://github.com/this-is-tobi/ohmlab/commit/06c478552a9412f40f15c537300ca1483b3127b9))
+* **deps:** update helm release traefik to v43.0.1 ([a7bf3cc](https://github.com/this-is-tobi/ohmlab/commit/a7bf3cc9fe7b5eb7106c0af11ec99cfbab5215c5))
+* **deps:** update keycloak docker tag to v0.23.0 ([5b41557](https://github.com/this-is-tobi/ohmlab/commit/5b415572640a7f702294032f8319a456ae57e652))
+* **deps:** update kube-prometheus-stack docker tag to v94.4.1 ([0252df5](https://github.com/this-is-tobi/ohmlab/commit/0252df514b6c33c059ac1fa8b12e2a6906ac2be3))
+* **deps:** update kube-prometheus-stack docker tag to v94.4.2 ([5687069](https://github.com/this-is-tobi/ohmlab/commit/568706973f5dc62bde3d02991b51651bccce046e))
+* **deps:** update kube-prometheus-stack docker tag to v94.5.0 ([df53ebb](https://github.com/this-is-tobi/ohmlab/commit/df53ebbf3fa773e0e7a8824e4421d9929debdec4))
+* **deps:** update valkey docker tag to v0.26.2 ([6899085](https://github.com/this-is-tobi/ohmlab/commit/6899085c55f70e0b9cb8b602f89372e2325a5612))
+
 ## [0.24.2](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.1...catalog-v0.24.2) (2026-12-01)
 
 
