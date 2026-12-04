@@ -1,5 +1,5 @@
 ARG GO_IMAGE=mirror.gcr.io/library/golang:1.27-alpine
-ARG BASE_IMAGE=mirror.gcr.io/library/alpine:3.24.4
+ARG BASE_IMAGE=mirror.gcr.io/library/alpine:3.25.0
 ARG CONTROLLER_BASE_IMAGE=gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 # =============================================================================
