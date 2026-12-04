@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.3](https://github.com/this-is-tobi/ohmlab/compare/v0.11.2...v0.11.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** update module filippo.io/age to v1.4.0 ([d40ab0b](https://github.com/this-is-tobi/ohmlab/commit/d40ab0bb4c82a2de0113a3356fcb3da6d31ffc21))
+
 ## [0.11.2](https://github.com/this-is-tobi/ohmlab/compare/v0.11.1...v0.11.2) (2026-11-27)
 
 
