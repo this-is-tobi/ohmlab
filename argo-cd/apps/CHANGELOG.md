@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.5](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.4...catalog-v0.24.5) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** update ghcr.io/this-is-tobi/ohmlab/controller docker tag to v0.11.4 ([4056f3a](https://github.com/this-is-tobi/ohmlab/commit/4056f3a8b4c4faf46ae8b9b38b245ce371869628))
+
 ## [0.24.4](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.3...catalog-v0.24.4) (2026-12-05)
 
 
