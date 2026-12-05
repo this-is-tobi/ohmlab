@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.5](https://github.com/this-is-tobi/ohmlab/compare/chart-v0.8.4...chart-v0.8.5) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** update vso-utils docker tag to v2.4.1 ([19db868](https://github.com/this-is-tobi/ohmlab/commit/19db86833af159c7f60efffd62413e87de49ebff))
+
 ## [0.8.4](https://github.com/this-is-tobi/ohmlab/compare/chart-v0.8.3...chart-v0.8.4) (2026-12-04)
 
 
