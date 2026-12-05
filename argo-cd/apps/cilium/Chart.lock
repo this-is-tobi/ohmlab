@@ -4,9 +4,9 @@ dependencies:
   version: 1.20.5
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
-  version: 2.4.0
+  version: 2.4.1
 - name: oauth2-proxy
   repository: https://oauth2-proxy.github.io/manifests
   version: 10.7.4
-digest: sha256:a445c3f673f762fea7fe029b7639229e21a9e20e575660df9e83fd161af3aa08
-generated: "2026-11-17T19:25:51.751843427Z"
+digest: sha256:59b148d4152d8ae4833f0390a2f3740781472090f8cfbc22a1304283b7228167
+generated: "2026-12-05T08:02:00.099628477Z"

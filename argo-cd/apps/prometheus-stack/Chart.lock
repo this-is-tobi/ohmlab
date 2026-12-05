@@ -4,7 +4,7 @@ dependencies:
   version: 94.5.0
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
-  version: 2.4.0
+  version: 2.4.1
 - name: cluster
   repository: https://cloudnative-pg.github.io/charts
   version: 0.9.0
@@ -14,5 +14,5 @@ dependencies:
 - name: alloy
   repository: https://grafana.github.io/helm-charts
   version: 1.16.0
-digest: sha256:f4da993f82d95f8285ac5b8c46ea0f41fabc3023e5032792abd1235a9856dd26
-generated: "2026-12-05T07:41:25.409539799Z"
+digest: sha256:fcd48aa7cf94433cf1f1b9168be359b8561f4028c8e3e37e84de1fc78d3bb6da
+generated: "2026-12-05T08:04:25.290506986Z"
