@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.24.4](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.3...catalog-v0.24.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** update backup-utils docker tag to v2.6.3 ([44f614e](https://github.com/this-is-tobi/ohmlab/commit/44f614ea5d3caa3d16d6352971bd22dafee99aa8))
+* **deps:** update helm release loki to v21.6.6 ([e0225e4](https://github.com/this-is-tobi/ohmlab/commit/e0225e413c6879b35cdaa5b28469af4bb7e234a1))
+* **deps:** update helm release traefik to v43.1.0 ([b579f16](https://github.com/this-is-tobi/ohmlab/commit/b579f16b418a6f8cfbd206528dad060606713ae6))
+* **deps:** update homepage docker tag to v0.4.0 ([1783b91](https://github.com/this-is-tobi/ohmlab/commit/1783b91933d516a2b059b2511da67ed08374a446))
+* **deps:** update system-upgrade-controller docker tag to v0.1.2 ([5159f7c](https://github.com/this-is-tobi/ohmlab/commit/5159f7c2b5f6c8cc016a280066b00567cecf6318))
+* **deps:** update vso-utils docker tag to v2.4.1 ([19db868](https://github.com/this-is-tobi/ohmlab/commit/19db86833af159c7f60efffd62413e87de49ebff))
+
 ## [0.24.3](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.2...catalog-v0.24.3) (2026-12-04)
 
 
