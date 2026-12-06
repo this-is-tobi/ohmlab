@@ -4,9 +4,9 @@ dependencies:
   version: 1.24.1
 - name: vault-secrets-operator
   repository: https://helm.releases.hashicorp.com
-  version: 1.6.2
+  version: 2.0.0
 - name: backup-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.6.4
-digest: sha256:7063e7eb537cfc8d98a1be2500ebe19fa7de7414e4e126012cb3ae52b0593827
-generated: "2026-12-06T10:24:40.159125942Z"
+digest: sha256:04a1c52c07de12114d9da349188c8064f4ef4f82c806acd83d626b7bc0cf659a
+generated: "2026-12-06T17:47:39.873339252Z"
