@@ -1,12 +1,12 @@
 dependencies:
 - name: harbor
   repository: https://helm.goharbor.io
-  version: 1.19.4
+  version: 1.19.5
 - name: cluster
   repository: https://cloudnative-pg.github.io/charts
   version: 0.9.0
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.1
-digest: sha256:d3f29cc2925343305789c0c3732f528fe0a015ac2445f2345795f6772b7cb36c
-generated: "2026-12-05T08:02:51.667873592Z"
+digest: sha256:4dedc08e852e26493c0fbc955774f6b6bddeb6b4394cbdc1cc6c144fe409f3aa
+generated: "2026-12-07T16:49:18.362118487Z"
