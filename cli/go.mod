@@ -2,7 +2,7 @@ module github.com/this-is-tobi/ohmlab/cli
 
 go 1.26.9
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	filippo.io/age v1.4.0
