@@ -1,12 +1,12 @@
 dependencies:
 - name: coder
   repository: https://helm.coder.com/v2
-  version: 2.40.0
+  version: 2.40.1
 - name: cluster
   repository: https://cloudnative-pg.github.io/charts
   version: 0.9.0
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.1
-digest: sha256:22687fd1932e36f646d7e33314a7b90a6ce4565e8e5cbc6733135781cf34f74a
-generated: "2026-12-05T08:02:13.805333955Z"
+digest: sha256:36c12ab9cad77e5524ec6a24d93ed59d845d1b67c84f17667df835eec84603b4
+generated: "2026-12-09T00:02:01.840570968Z"
