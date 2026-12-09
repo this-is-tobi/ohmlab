@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.24.5](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.4...catalog-v0.24.5) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps:** update backup-utils docker tag to v2.6.4 ([918a07e](https://github.com/this-is-tobi/ohmlab/commit/918a07e21c3a12836cb9f507f53d81c30b89ca3a))
+* **deps:** update cnpg postgres images ([17f96a9](https://github.com/this-is-tobi/ohmlab/commit/17f96a9bb6e8ddb75d60bd42e0cb98c9ff132a84))
+* **deps:** update ghcr.io/this-is-tobi/ohmlab/controller docker tag to v0.11.4 ([4056f3a](https://github.com/this-is-tobi/ohmlab/commit/4056f3a8b4c4faf46ae8b9b38b245ce371869628))
+* **deps:** update helm release argo-workflows to v2.0.21 ([91c8da3](https://github.com/this-is-tobi/ohmlab/commit/91c8da3234f36bd1f741801a6526675fa8771c27))
+* **deps:** update helm release coder to v2.40.1 ([5705324](https://github.com/this-is-tobi/ohmlab/commit/57053247b12d3a6887302642b0ca3af7a3d4609e))
+* **deps:** update helm release harbor to v1.19.5 ([a7bed98](https://github.com/this-is-tobi/ohmlab/commit/a7bed98b0b5b50d3b3e7943f8c6b3d836aa0e1f9))
+* **deps:** update helm release teleport-cluster to v19.0.3 ([bef0a71](https://github.com/this-is-tobi/ohmlab/commit/bef0a71541747c9f8ff8be832e3beb3e6df446c9))
+* **deps:** update helm release trivy-operator to v0.39.0 ([1288f4b](https://github.com/this-is-tobi/ohmlab/commit/1288f4b8684c6875dec527346a97c6cd896df5a6))
+
 ## [0.24.4](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.3...catalog-v0.24.4) (2026-12-05)
 
 
