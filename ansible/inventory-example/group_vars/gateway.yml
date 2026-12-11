@@ -21,6 +21,7 @@ pihole:
   version: 2026.04.1
   domain: pihole.{{ localRootDomain }}
   password: "{{ vault_pihole_password }}"
+  # gid: "1000"          # override gateway_pihole_default_gid
 wireguard:
   enabled: false
   # wg-easy v15 (config in its own DB, seeded from INIT_* on FIRST start —
