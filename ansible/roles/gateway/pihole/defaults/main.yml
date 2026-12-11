@@ -7,3 +7,10 @@
 # bind-mounted into /etc/dnsmasq.d must be readable by this group: FTL
 # refuses to start its DNS engine on a directory it cannot read.
 gateway_pihole_default_gid: "1000"
+
+# Resolvers Pi-hole forwards to. Two providers, so that one provider's
+# unreachable port 53 does not leave the whole LAN without external DNS.
+gateway_pihole_default_upstreams:
+  - 9.9.9.9
+  - 9.9.9.10
+  - 1.1.1.1

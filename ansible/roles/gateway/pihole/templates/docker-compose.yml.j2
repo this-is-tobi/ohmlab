@@ -19,7 +19,7 @@ services:
       # behind the docker bridge FTL would otherwise answer with the bridge IP.
       FTLCONF_dns_reply_host_force4: "true"
       FTLCONF_dns_reply_host_IPv4: {{ gatewayIp }}
-      FTLCONF_dns_upstreams: 9.9.9.9;9.9.9.10
+      FTLCONF_dns_upstreams: "{{ (pihole.upstreams | default(gateway_pihole_default_upstreams)) | join(';') }}"
       FTLCONF_dns_dnssec: "true"
       FTLCONF_dns_bogusPriv: "true"
       FTLCONF_dns_domainNeeded: "true"
