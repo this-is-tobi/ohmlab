@@ -1,0 +1,169 @@
+---
+# Manage the host resolver. Off unless hostResolvConf.enabled.
+#
+# Built to be safe on a live node:
+#   - the settings are validated before anything is touched;
+#   - the file is only rewritten when it differs, so a run on a converged host
+#     changes nothing (and never leaves the file unlocked);
+#   - after a write, a name must resolve with the new file, otherwise the
+#     previous content is put back and the play fails.
+- name: Manage the host resolver
+  when: (hostResolvConf | default({})).enabled | default(false) | bool
+  vars:
+    common_resolv_conf_nameservers: "{{ (hostResolvConf | default({})).nameservers | default(common_resolv_conf_default_nameservers) }}"
+    common_resolv_conf_options: "{{ (hostResolvConf | default({})).options | default(common_resolv_conf_default_options) }}"
+    common_resolv_conf_search: "{{ (hostResolvConf | default({})).search | default(common_resolv_conf_default_search) }}"
+    common_resolv_conf_immutable: "{{ (hostResolvConf | default({})).immutable | default(common_resolv_conf_default_immutable) }}"
+    common_resolv_conf_verify_name: "{{ (hostResolvConf | default({})).verifyName | default(common_resolv_conf_default_verify_name) }}"
+  block:
+    - name: Assert the resolver settings are usable
+      ansible.builtin.assert:
+        that:
+          - common_resolv_conf_nameservers is sequence
+          - common_resolv_conf_nameservers is not string
+          - common_resolv_conf_nameservers | length >= 1
+          - common_resolv_conf_nameservers | length <= 3
+          - >-
+            common_resolv_conf_nameservers | map('string')
+            | reject('match', common_resolv_conf_ipv4_pattern)
+            | reject('match', common_resolv_conf_ipv6_pattern) | list | length == 0
+          - common_resolv_conf_options is sequence
+          - common_resolv_conf_options is not string
+          - >-
+            common_resolv_conf_options | map('string')
+            | reject('match', common_resolv_conf_option_pattern) | list | length == 0
+          - common_resolv_conf_search is sequence
+          - common_resolv_conf_search is not string
+          - common_resolv_conf_search | length <= 6
+          - >-
+            common_resolv_conf_search | map('string')
+            | reject('match', common_resolv_conf_domain_pattern) | list | length == 0
+          - >-
+            common_resolv_conf_verify_name | string | length == 0
+            or common_resolv_conf_verify_name | string is match(common_resolv_conf_domain_pattern)
+        fail_msg: >-
+          hostResolvConf is invalid: nameservers must be 1 to 3 IP addresses
+          (glibc reads at most 3), options like timeout:2, search at most 6
+          domain names, verifyName a domain name or empty
+          (got nameservers {{ common_resolv_conf_nameservers }},
+          options {{ common_resolv_conf_options }},
+          search {{ common_resolv_conf_search }},
+          verifyName {{ common_resolv_conf_verify_name }}).
+        quiet: true
+
+    - name: Stat the resolver file
+      ansible.builtin.stat:
+        path: "{{ common_resolv_conf_path }}"
+        follow: false
+      register: common_resolv_conf_stat
+
+    - name: Read the resolver file
+      ansible.builtin.slurp:
+        src: "{{ common_resolv_conf_path }}"
+      register: common_resolv_conf_current
+      when: common_resolv_conf_stat.stat.exists
+      failed_when: false
+
+    - name: Read the resolver file attributes
+      ansible.builtin.command:
+        argv: [lsattr, -d, "{{ common_resolv_conf_path }}"]
+      register: common_resolv_conf_attrs
+      when: common_resolv_conf_stat.stat.exists
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    # A symlink (systemd-resolved's stub, resolvconf's file) is replaced by a
+    # regular file, so it always counts as a difference.
+    - name: Work out whether the resolver file has to change
+      ansible.builtin.set_fact:
+        common_resolv_conf_locked: >-
+          {{ common_resolv_conf_attrs.rc | default(1) == 0
+             and (common_resolv_conf_attrs.stdout.split() | first | default('')) is search('i')
+             and not common_resolv_conf_stat.stat.islnk | default(false) }}
+        common_resolv_conf_drift: >-
+          {{ not common_resolv_conf_stat.stat.exists
+             or common_resolv_conf_stat.stat.islnk | default(false)
+             or common_resolv_conf_current.content is not defined
+             or (common_resolv_conf_current.content | b64decode)
+                != lookup('ansible.builtin.template', 'resolv.conf.j2') }}
+
+    - name: Write the resolver file
+      when: common_resolv_conf_drift | bool
+      block:
+        - name: Unlock the resolver file
+          ansible.builtin.file:
+            path: "{{ common_resolv_conf_path }}"
+            state: file
+            attributes: "-i"
+          when: common_resolv_conf_locked | bool
+
+        - name: Render the resolver file
+          ansible.builtin.template:
+            src: resolv.conf.j2
+            dest: "{{ common_resolv_conf_path }}"
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Check that a name resolves with the new resolver file
+          ansible.builtin.command:
+            argv: [getent, ahosts, "{{ common_resolv_conf_verify_name }}"]
+          register: common_resolv_conf_check
+          changed_when: false
+          retries: 3
+          delay: 2
+          until: common_resolv_conf_check.rc == 0
+          when:
+            - common_resolv_conf_verify_name | string | length > 0
+            - not ansible_check_mode
+      rescue:
+        - name: Put the previous resolver file back
+          ansible.builtin.copy:
+            content: "{{ common_resolv_conf_current.content | b64decode }}"
+            dest: "{{ common_resolv_conf_path }}"
+            owner: root
+            group: root
+            mode: "0644"
+          when: common_resolv_conf_current.content is defined
+
+        - name: Lock the previous resolver file again
+          ansible.builtin.file:
+            path: "{{ common_resolv_conf_path }}"
+            state: file
+            attributes: "+i"
+          when:
+            - common_resolv_conf_current.content is defined
+            - common_resolv_conf_locked | bool
+
+        - name: Stop on the failed resolver change
+          ansible.builtin.fail:
+            msg: >-
+              The new resolver file did not work
+              ({{ ansible_failed_task.name | default('unknown task') }}:
+              {{ ansible_failed_result.msg | default('no message') }}).
+              {{ 'The previous file was put back.' if common_resolv_conf_current.content is defined
+                 else 'There was no previous file to put back.' }}
+
+    # The file module compares "+i" with the whole flag string (ext4 reports
+    # "ie"), so it would change on every run: the state read above decides.
+    # In check mode a pending write has not created the file yet.
+    - name: Lock the resolver file
+      ansible.builtin.file:
+        path: "{{ common_resolv_conf_path }}"
+        state: file
+        attributes: "+i"
+      when:
+        - common_resolv_conf_immutable | bool
+        - common_resolv_conf_drift | bool or not common_resolv_conf_locked | bool
+        - not (ansible_check_mode and common_resolv_conf_drift | bool)
+
+    - name: Unlock the resolver file as immutability is off
+      ansible.builtin.file:
+        path: "{{ common_resolv_conf_path }}"
+        state: file
+        attributes: "-i"
+      when:
+        - not common_resolv_conf_immutable | bool
+        - not common_resolv_conf_drift | bool
+        - common_resolv_conf_locked | bool

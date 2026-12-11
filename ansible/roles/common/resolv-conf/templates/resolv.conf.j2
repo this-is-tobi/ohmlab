@@ -1,0 +1,13 @@
+# Managed by ansible (common/resolv-conf role) — do not edit by hand.
+{% if common_resolv_conf_immutable | bool %}
+# The file is immutable: `chattr -i` it before any change.
+{% endif %}
+{% if common_resolv_conf_search | length > 0 %}
+search {{ common_resolv_conf_search | join(' ') }}
+{% endif %}
+{% for nameserver in common_resolv_conf_nameservers %}
+nameserver {{ nameserver }}
+{% endfor %}
+{% if common_resolv_conf_options | length > 0 %}
+options {{ common_resolv_conf_options | join(' ') }}
+{% endif %}
