@@ -32,7 +32,7 @@ adminUsers: []
 # (run.sh passes no --limit).
 hostResolvConf:
   enabled: false
-  # nameservers: [9.9.9.9, 9.9.9.10, 1.1.1.1] # 1 to 3 IPs (glibc reads 3); keep equal to k3sResolvConfNameservers
+  # nameservers: [1.1.1.1, 8.8.8.8, 1.0.0.1] # 1 to 3 IPs (glibc reads 3); keep equal to k3sResolvConfNameservers
   # options: [timeout:2, attempts:2, rotate]
   # search: []
   # immutable: true

@@ -24,16 +24,18 @@ k3sNodeIP: "{{ ansible_facts['eth0']['ipv4']['address'] }}"
 # makes blocked and LAN-only names flip between answers. Use either public
 # resolvers only (below), or your LAN resolver only — which then becomes a
 # single point of failure for all cluster external DNS. 1 to 3 entries.
-# Spread public resolvers over two providers (below): one provider whose
-# port 53 is unreachable would otherwise take all cluster external DNS down.
+# Spread public resolvers over two providers (below): one that refuses or
+# cannot be reached from your network would otherwise take all cluster external
+# DNS down. CoreDNS does not try another upstream after a REFUSED, so check
+# each with `dig @<ip> example.com` first.
 # The kubelet reads the file for every new pod sandbox, so changing the list
 # only needs `ansible-playbook install.yml --tags k3s-resolv-conf` (no k3s
 # restart); changing the path changes the k3s unit and restarts k3s.
 k3sResolvConfPath: /etc/rancher/k3s/resolv.conf
 k3sResolvConfNameservers:
-  - 9.9.9.9
-  - 9.9.9.10
   - 1.1.1.1
+  - 8.8.8.8
+  - 1.0.0.1
 
 # ==========================================================================
 # NETWORKING CHOICES — pick these before the first install
