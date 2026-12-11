@@ -13,7 +13,7 @@ services:
       INIT_ENABLED: "true"
       INIT_HOST: "{{ wireguard.domain }}"
       INIT_PORT: "51820"
-      INIT_DNS: "{{ gatewayIp }},9.9.9.9"
+      INIT_DNS: "{{ gatewayIp }},1.1.1.1"
       INIT_IPV4_CIDR: "{{ gateway_wireguard_ipv4_cidr }}"
       INIT_IPV6_CIDR: "{{ wireguard.ipv6Cidr | default('fd42:42:42::/64') }}"
       INIT_ALLOWED_IPS: "{{ (wireguard.allowedIps | default('0.0.0.0/0, ::/0')) | replace(' ', '') }}"
