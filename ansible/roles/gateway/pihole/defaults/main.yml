@@ -1,3 +1,9 @@
 ---
 # gateway/pihole defaults
 # pihole.* — provided by inventory (group_vars/gateway.yml)
+# Keys not set in inventory fall back to these defaults.
+
+# GID FTL runs as inside the container. The v6 image drops root, so the files
+# bind-mounted into /etc/dnsmasq.d must be readable by this group: FTL
+# refuses to start its DNS engine on a directory it cannot read.
+gateway_pihole_default_gid: "1000"

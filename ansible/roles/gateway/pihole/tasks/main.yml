@@ -72,7 +72,7 @@
         path: /services/pihole/.pihole/etc-dnsmasq.d
         state: directory
         owner: root
-        group: root
+        group: "{{ pihole.gid | default(gateway_pihole_default_gid) }}"
         mode: "0750"
 
     - name: Copy local-domain dnsmasq config
@@ -80,7 +80,7 @@
         src: dnsmasq-local-domains.conf.j2
         dest: /services/pihole/.pihole/etc-dnsmasq.d/05-int-domain.conf
         owner: root
-        group: root
+        group: "{{ pihole.gid | default(gateway_pihole_default_gid) }}"
         mode: "0640"
       notify: Restart pihole
 
