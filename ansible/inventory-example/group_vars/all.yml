@@ -19,3 +19,21 @@ adminUsers: []
 #   state: present # absent
 #   role: namespace-admin # cluster-admin | namespace-admin | view
 #   sudo: false # passwordless sudo on the hosts (default: false)
+
+# Host resolver
+# The /etc/resolv.conf of every k3s node and of the gateway: what container
+# image pulls, apt and Docker resolve with. It is separate from the kubelet's
+# file (k3sResolvConfNameservers in k3s.yml). Left alone unless enabled: it is
+# otherwise whatever the installer or a DHCP client wrote, which differs from
+# node to node. Enabled, the common/resolv-conf role writes the same file
+# everywhere, locks it (chattr +i) so a DHCP client cannot rewrite it, checks
+# that a name resolves with it and puts the previous file back if not. Try it
+# on one node first: `ansible-playbook install.yml -t resolv-conf --limit <node>`
+# (run.sh passes no --limit).
+hostResolvConf:
+  enabled: false
+  # nameservers: [9.9.9.9, 9.9.9.10, 1.1.1.1] # 1 to 3 IPs (glibc reads 3); keep equal to k3sResolvConfNameservers
+  # options: [timeout:2, attempts:2, rotate]
+  # search: []
+  # immutable: true
+  # verifyName: registry-1.docker.io # empty skips the check

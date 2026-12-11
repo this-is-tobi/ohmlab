@@ -45,6 +45,8 @@
   roles:
     - role: common/hostname
       tags: [gateway, hostname]
+    - role: common/resolv-conf
+      tags: [gateway, resolv-conf]
     - role: common/locales
       tags: [gateway, locales]
     - role: common/ssh
@@ -79,6 +81,8 @@
   roles:
     - role: common/hostname
       tags: [hostname]
+    - role: common/resolv-conf
+      tags: [resolv-conf]
     - role: common/locales
       tags: [locales]
     - role: common/ssh

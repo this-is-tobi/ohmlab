@@ -18,7 +18,7 @@ k3sNodeIP: "{{ ansible_facts['eth0']['ipv4']['address'] }}"
 # kubelet emits a DNSConfigForming warning on every pod sync.
 # This list is what CoreDNS forwards to (dnsPolicy: Default +
 # `forward . /etc/resolv.conf`) and what hostNetwork pods resolve with. The
-# host's own resolver is not touched.
+# host's own resolver is not touched here: hostResolvConf (all.yml) manages it.
 # Keep ONE coherent upstream set: CoreDNS picks a random upstream for every
 # query, so mixing a filtering/LAN resolver (e.g. a Pi-hole) with public ones
 # makes blocked and LAN-only names flip between answers. Use either public

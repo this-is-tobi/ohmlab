@@ -86,6 +86,7 @@ All Ansible roles live under `ansible/roles/` and follow a consistent structure 
 | common  | `locales`        | Configure system locales.                                                |
 | common  | `ssh`            | Harden SSH via drop-in config, deploy authorized keys.                   |
 | common  | `hardening`      | Disable unnecessary services, kernel sysctl hardening, `/etc/hosts`.     |
+| common  | `resolv-conf`    | Manage the host `/etc/resolv.conf`, checked and reversible (optional).   |
 | common  | `docker`         | Install Docker CE from the official apt repository.                      |
 | common  | `upgrade`        | Dist-upgrade all packages, reboot if required.                           |
 | gateway | `haproxy`        | Deploy HAProxy via Docker Compose.                                       |
@@ -101,3 +102,16 @@ All Ansible roles live under `ansible/roles/` and follow a consistent structure 
 | k3s     | `destroy`        | Cleanly destroy a K3s installation and restore system state.             |
 | k3s     | `registry`       | Configure private container registry (Harbor) on K3s nodes.              |
 | k3s     | `users`          | Create Kubernetes users with x509 certificates and RBAC.                 |
+
+### Host resolver
+
+Two resolvers matter on a node. The kubelet's (`k3sResolvConfNameservers`, rendered by `k3s/prereq`) is what CoreDNS forwards to. The host's `/etc/resolv.conf` is what container image pulls, `apt` and Docker use, and nothing manages it unless you ask: it is whatever the installer or a DHCP client wrote, and it can differ from node to node. On a node whose file lists only an unreachable resolver, image pulls and package installs fail, and a CoreDNS pod scheduled there cannot start.
+
+Set `hostResolvConf.enabled: true` (see [group_vars/all.yml](../ansible/inventory-example/group_vars/all.yml)) and the `common/resolv-conf` role writes the same file on every k3s node and on the gateway. It validates the settings, rewrites the file only when it differs, checks that a name resolves with the new file and puts the previous one back if not, then locks it with `chattr +i` so that a DHCP client cannot rewrite it. Try it on one node first, with `ansible-playbook` directly because `run.sh` passes no `--limit`:
+
+```sh
+cd ansible
+ansible-playbook install.yml -t resolv-conf --limit <node>
+```
+
+Keep `hostResolvConf.nameservers` equal to `k3sResolvConfNameservers`, and list resolvers from two providers: one provider whose port 53 is unreachable then costs a couple of seconds per lookup, not the whole node's DNS.
