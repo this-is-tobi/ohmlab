@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.24.6](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.5...catalog-v0.24.6) (2026-12-11)
+
+
+### Bug Fixes
+
+* **deps:** update docker.io/rclone/rclone docker tag to v1.76.1 ([9175be4](https://github.com/this-is-tobi/ohmlab/commit/9175be4e967b1f7205bd6096bc2df56775f82a99))
+* **deps:** update ghcr.io/actions/actions-runner docker tag to v2.339.0 ([9574fac](https://github.com/this-is-tobi/ohmlab/commit/9574fac23812be21a75f5a88b4381fb82e694ddf))
+* **deps:** update ghcr.io/this-is-tobi/ohmlab/controller docker tag to v0.11.5 ([d2d361d](https://github.com/this-is-tobi/ohmlab/commit/d2d361dc2e409c51ffd2ee566cd6fce8d5d0cef3))
+* **deps:** update helm release alloy to v1.16.1 ([67e1ae0](https://github.com/this-is-tobi/ohmlab/commit/67e1ae0c35292785b2a8c8e3382d996dc3ac6990))
+* **deps:** update helm release argo-cd to v10.20.9 ([a5e9029](https://github.com/this-is-tobi/ohmlab/commit/a5e90292c036637ff077ac935459da58ee7b1122))
+* **deps:** update helm release cloudnative-pg to v0.30.0 ([9702a02](https://github.com/this-is-tobi/ohmlab/commit/9702a02b799246f62a207e810e47dd521735e691))
+* **deps:** update helm release harbor to v1.20.0 ([c68cde4](https://github.com/this-is-tobi/ohmlab/commit/c68cde44097f67444f4dd3b3078ed09230ae7f0a))
+* **deps:** update helm release loki to v21.6.7 ([5abe14a](https://github.com/this-is-tobi/ohmlab/commit/5abe14ab914db8dda801102acc38c1e95b850d7a))
+* **deps:** update helm release traefik to v43.2.0 ([f669ef6](https://github.com/this-is-tobi/ohmlab/commit/f669ef69dfaf60aa8b6238664aacd57955598821))
+* **deps:** update keycloak docker tag to v0.24.0 ([a8781b5](https://github.com/this-is-tobi/ohmlab/commit/a8781b5fdb2a09646ca2c209e98618487960e95a))
+* **deps:** update kube-prometheus-stack docker tag to v94.7.1 ([289a0d1](https://github.com/this-is-tobi/ohmlab/commit/289a0d18ea22454702449490d14d6f7b841318c2))
+* **deps:** update valkey docker tag to v0.26.3 ([5379892](https://github.com/this-is-tobi/ohmlab/commit/5379892fb02137457b2908893f0adef2bd5e4ee1))
+
 ## [0.24.5](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.4...catalog-v0.24.5) (2026-12-09)
 
 
