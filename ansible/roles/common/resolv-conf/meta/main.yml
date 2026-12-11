@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  author: this-is-tobi
+  role_name: resolv_conf
+  namespace: common
+  license: MIT
+  description: Manage the host resolver (/etc/resolv.conf) with a verified, reversible change.
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Debian
+      versions: [bookworm]
+  galaxy_tags: [dns, system]
+dependencies: []

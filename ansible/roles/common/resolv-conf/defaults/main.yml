@@ -1,0 +1,39 @@
+---
+# common/resolv-conf defaults
+# Override any key via hostResolvConf.* in inventory (group_vars/all.yml).
+# Keys not set in inventory fall back to these defaults.
+#
+# The role does nothing unless hostResolvConf.enabled is true: the resolver
+# of a host is not ours to rewrite by default.
+
+# Upstreams written to the host's /etc/resolv.conf: what container image
+# pulls, apt and Docker resolve with. glibc reads at most 3. Two providers,
+# so that one provider's unreachable port 53 does not leave the host unable
+# to resolve. Keep it equal to the kubelet's k3sResolvConfNameservers.
+common_resolv_conf_default_nameservers:
+  - 9.9.9.9
+  - 9.9.9.10
+  - 1.1.1.1
+
+# rotate spreads queries over the servers; timeout and attempts bound the
+# wait on a dead one (2 s per attempt, not glibc's 5 s).
+common_resolv_conf_default_options:
+  - timeout:2
+  - attempts:2
+  - rotate
+
+# No search domain: hosts reach each other by IP or through /etc/hosts.
+common_resolv_conf_default_search: []
+
+# chattr +i, so that a DHCP client or NetworkManager cannot rewrite the file
+# behind the role's back. Turn it off to leave the attribute alone.
+common_resolv_conf_default_immutable: true
+
+# A name that must resolve with the new file before the change is kept;
+# otherwise the previous file is put back and the play fails. Empty skips
+# the check.
+common_resolv_conf_default_verify_name: registry-1.docker.io
+
+# The file to manage. Not meant for inventories: the role's own tests point
+# it at a scratch file.
+common_resolv_conf_path: /etc/resolv.conf
