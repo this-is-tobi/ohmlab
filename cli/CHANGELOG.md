@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.5](https://github.com/this-is-tobi/ohmlab/compare/v0.11.4...v0.11.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* **deps:** update golang.org/x/net to v0.64.0 ([fb7b5ad](https://github.com/this-is-tobi/ohmlab/commit/fb7b5addf72b9d181f2252a280a5be1fd40b4b6b))
+* **deps:** update kubernetes monorepo to v0.37.4 ([f8840ed](https://github.com/this-is-tobi/ohmlab/commit/f8840ed2b667c6a540af7f5cfdbe802318a602bc))
+* **deps:** update module golang.org/x/crypto to v0.61.0 ([8f01333](https://github.com/this-is-tobi/ohmlab/commit/8f01333b7bb487aea5d57d7c5bdbeeab735845fa))
+
 ## [0.11.4](https://github.com/this-is-tobi/ohmlab/compare/v0.11.3...v0.11.4) (2026-12-05)
 
 
