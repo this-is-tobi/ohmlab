@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.6](https://github.com/this-is-tobi/ohmlab/compare/chart-v0.8.5...chart-v0.8.6) (2026-12-11)
+
+
+### Bug Fixes
+
+* **deps:** update helm release argo-cd to v10.20.9 ([a5e9029](https://github.com/this-is-tobi/ohmlab/commit/a5e90292c036637ff077ac935459da58ee7b1122))
+
 ## [0.8.5](https://github.com/this-is-tobi/ohmlab/compare/chart-v0.8.4...chart-v0.8.5) (2026-12-05)
 
 
