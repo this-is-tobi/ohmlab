@@ -88,9 +88,9 @@
 # Kubelet resolv.conf, passed to every k3s node with --resolv-conf (see
 # group_vars/k3s.yml). Rendered here because the deploy roles refuse to
 # (re)start k3s without it: the kubelet cannot create any new pod sandbox
-# while the file is missing. The host's /etc/resolv.conf stays owned by the
-# node's DHCP/RA client. Tagged k3s-resolv-conf so it can be (re)rendered
-# alone, without the rest of this role.
+# while the file is missing. The host's /etc/resolv.conf is not rendered here
+# (see the common/resolv-conf role). Tagged k3s-resolv-conf so it can be
+# (re)rendered alone, without the rest of this role.
 - name: Assert kubelet resolv.conf nameservers fit the resolver limit
   ansible.builtin.assert:
     that:
