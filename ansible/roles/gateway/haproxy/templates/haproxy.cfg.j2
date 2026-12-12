@@ -59,6 +59,11 @@ frontend stats
 {% set default_http_port = traefik_http_port if default_is_traefik else 80 %}
 {% set default_https_port = traefik_https_port if default_is_traefik else 443 %}
 {% set traefik_sni_routing = (traefik_sni_hosts | length > 0) or (traefik_sni_suffixes | length > 0) %}
+{# TLS passthrough to a service that terminates its own TLS (teleport): each
+   entry {name, port, sniHosts, sniSuffixes, sendProxy?} sends those SNIs to
+   node:port, ahead of the ingress backends. #}
+{% set tls_passthrough = haproxy.tlsPassthrough | default([]) %}
+{% set sni_routing = traefik_sni_routing or (tls_passthrough | length > 0) %}
 frontend homelab_entrypoint_lb
   bind *:80
   bind *:443
@@ -69,12 +74,22 @@ frontend homelab_entrypoint_lb
   tcp-request connection reject if too_many_conns
   # Route port 80 (plain HTTP) and port 443 (TLS) to the ingress controller
   acl is_https dst_port 443
-{% if traefik_sni_routing %}
+{% if sni_routing %}
   # Wait for the TLS ClientHello on 443 to read the SNI (plain HTTP on 80 is
   # accepted immediately and never waits on the inspect-delay).
   tcp-request inspect-delay 5s
   tcp-request content accept if !is_https
   tcp-request content accept if { req_ssl_hello_type 1 }
+{% for pt in tls_passthrough %}
+{% if (pt.sniHosts | default([])) | length > 0 %}
+  acl sni_pt_{{ pt.name }} req_ssl_sni -i {{ pt.sniHosts | join(' ') }}
+{% endif %}
+{% if (pt.sniSuffixes | default([])) | length > 0 %}
+  acl sni_pt_{{ pt.name }} req_ssl_sni -i -m end {{ pt.sniSuffixes | join(' ') }}
+{% endif %}
+  use_backend tls_passthrough_{{ pt.name }} if is_https sni_pt_{{ pt.name }}
+{% endfor %}
+{% if traefik_sni_routing %}
 {% if traefik_sni_hosts | length > 0 %}
   acl sni_traefik req_ssl_sni -i {{ traefik_sni_hosts | join(' ') }}
 {% endif %}
@@ -82,6 +97,7 @@ frontend homelab_entrypoint_lb
   acl sni_traefik req_ssl_sni -i -m end {{ traefik_sni_suffixes | join(' ') }}
 {% endif %}
   use_backend traefik_entrypoint_https if is_https sni_traefik
+{% endif %}
 {% endif %}
   use_backend homelab_entrypoint_https if is_https
   default_backend homelab_entrypoint_http
@@ -146,6 +162,24 @@ backend traefik_entrypoint_https
   server {{ host }} {{ hostvars[host]['ansible_host'] }}:{{ traefik_https_port }} check backup
 {% endfor %}
 {% endif %}
+{% for pt in tls_passthrough %}
+
+# TLS passthrough of {{ pt.name }}: the SNIs above go to node:{{ pt.port }}, a
+# traefik entryPoint (or any listener) that hands the connection to a service
+# terminating its own TLS. Not routed through the HTTPS entryPoint: a host
+# under an HTTPS listener's wildcard is terminated there, never passed on.
+backend tls_passthrough_{{ pt.name }}
+  mode tcp
+  balance leastconn
+  option tcp-check
+  default-server inter 5s downinter 2s rise 2 fall 3 slowstart 30s maxconn 512{{ ' send-proxy-v2' if (pt.sendProxy | default(true)) else '' }}
+{% for host in groups['workers'] %}
+  server {{ host }} {{ hostvars[host]['ansible_host'] }}:{{ pt.port }} check
+{% endfor %}
+{% for host in groups['masters'] %}
+  server {{ host }} {{ hostvars[host]['ansible_host'] }}:{{ pt.port }} check backup
+{% endfor %}
+{% endfor %}
 
 backend k3s_api_server
   mode tcp

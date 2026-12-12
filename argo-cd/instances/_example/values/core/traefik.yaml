@@ -8,6 +8,19 @@
 traefik:
   deployment:
     replicas: 2
+  # An entryPoint of its own for the TLS passthrough listeners below (teleport):
+  # on websecure a passthrough host is terminated by the wildcard listener and
+  # answered 404. Same exposure and PROXY protocol trust as websecure; the
+  # front proxy sends the host's SNI here (haproxy.tlsPassthrough in ansible).
+  # ports:
+  #   passthrough:
+  #     port: 8444
+  #     expose:
+  #       default: true
+  #     exposedPort: 8444
+  #     proxyProtocol:
+  #       trustedIPs:
+  #       - 192.0.2.10/32 # the front proxy
 
 gateway:
   enabled: true
@@ -27,6 +40,7 @@ gateway:
   tlsPassthroughListeners: []
   # - name: tls-teleport
   #   hostname: "*.teleport.core.example.com"
+  #   port: 8444 # the entryPoint declared under traefik.ports above
 
 # The ranges the lan-only Middleware lets through (required): your LAN or VPN,
 # and your cluster's pod range if in-cluster callers reach a gated UI.

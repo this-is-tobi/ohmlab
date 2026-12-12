@@ -15,7 +15,8 @@ spec:
 # Listener ports are the traefik entryPoint CONTAINER ports (web=8000,
 # websecure=8443) — Traefik binds Gateway listeners to entryPoints by port.
 # External exposure (Service ports, klipper host ports, gateway HAProxy) is
-# independent of these values.
+# independent of these values. TLS passthrough listeners need an entryPoint
+# of their own (see gateway.tlsPassthroughListeners in values.yaml).
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -72,7 +73,7 @@ spec:
 {{- range .Values.gateway.tlsPassthroughListeners }}
     - name: {{ .name }}
       protocol: TLS
-      port: {{ $httpsPort }}
+      port: {{ .port | default $httpsPort }}
       hostname: {{ .hostname | quote }}
       tls:
         mode: Passthrough
