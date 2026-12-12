@@ -103,8 +103,11 @@ check "both kinds sync in their waves, without a dry run on a fresh cluster" \
   "-1 SkipDryRunOnMissingResource=true|1 SkipDryRunOnMissingResource=true" "$(q "$cert | $waves")|$(q "$policy | $waves")"
 check "the probes are HTTPS" "HTTPS HTTPS" \
   "$(q "$grafana | .containers[] | select(.name == \"grafana\") | .livenessProbe.httpGet.scheme + \" \" + .readinessProbe.httpGet.scheme")"
+# The sidecar's reload address is REQ_URL, and RELOAD_URL since the Grafana
+# chart runs its own reload script (15.0), which keeps REQ_SKIP_TLS_VERIFY.
+reload_url='(.name == "REQ_URL" or .name == "RELOAD_URL")'
 check "the sidecars reload over https without verifying localhost" "2 2" \
-  "$(q "[$grafana | .containers[] | select((.env // []) | any_c(.name == \"REQ_URL\"))] | length") $(q "[$grafana | .containers[] | select(((.env // []) | any_c(.name == \"REQ_URL\" and (.value | test(\"^https://\")))) and ((.env // []) | any_c(.name == \"REQ_SKIP_TLS_VERIFY\" and .value == \"true\")))] | length")"
+  "$(q "[$grafana | .containers[] | select((.env // []) | any_c($reload_url))] | length") $(q "[$grafana | .containers[] | select(((.env // []) | any_c($reload_url and (.value | test(\"^https://\")))) and ((.env // []) | any_c(.name == \"REQ_SKIP_TLS_VERIFY\" and .value == \"true\")))] | length")"
 
 render -f "$work/tls.yaml" "${gw[@]}" --set grafanaCertificate.caConfigMap=
 check "with grafanaCertificate.caConfigMap empty, the policy reads the CA of grafana-tls" "Secret/grafana-tls" \
