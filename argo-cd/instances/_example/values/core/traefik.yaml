@@ -52,7 +52,8 @@ lanOnly:
 # Gateway behind the lan-only Middleware. That gate only holds once traefik
 # sees the real client: set traefik.service.spec.externalTrafficPolicy: Local
 # (with the pods spread over nodes) behind a front proxy that health-checks
-# the nodes.
+# the nodes. The address reaches traefik through its file provider, so it may
+# also be a name traefik resolves.
 # externalServices:
 # - name: pihole
 #   hostname: pihole.example.com
