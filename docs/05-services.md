@@ -50,6 +50,11 @@ Gateway web interface services are deployed and accessible for admin purpose, th
 
 > *__Notes:__ Replace `192.168.1.99` with the gateway's ip address set in [hosts.yml](../ansible/inventory-example/hosts.yml).*
 
+They can also be published through the cluster's gateway, so that each has a name and a valid certificate instead of a port: `externalServices` in the traefik app (a `hostname`, the `address` and `port` of the page, and a `redirectRootTo` for Pi-hole, which answers `/` with a 403 and lives under `/admin/`) renders a route to each, and `dashboardRoute` does the same for the traefik dashboard. Every route sits behind the `lan-only` Middleware unless its entry sets `lanOnly: false`, and the leg from traefik to the gateway is plain HTTP, so each page keeps its own login. Two settings make that hold:
+
+- The gate only sees the real client when the traefik Service is `externalTrafficPolicy: Local` (`traefik.service.spec.externalTrafficPolicy`): with the default `Cluster` every connection reaches traefik from the cluster itself, and `lan-only` admits everyone. `Local` needs the pods spread over nodes (`traefik.topologySpreadConstraints` with `DoNotSchedule`) and a front proxy that health-checks the nodes, as HAProxy does.
+- Set `haproxy.statsPassword`: without it the stats page answers anyone who reaches it, with or without the gateway's route.
+
 ## Kubernetes
 
 ### Services
