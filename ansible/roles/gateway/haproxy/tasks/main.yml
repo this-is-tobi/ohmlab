@@ -1,4 +1,19 @@
 ---
+- name: Validate the TLS passthrough entries
+  ansible.builtin.assert:
+    that:
+      - (item.name | default('')) is match('^[a-z][a-z0-9_-]*$')
+      - (item.port | default(0) | int) > 0 and (item.port | default(0) | int) < 65536
+      - ((item.sniHosts | default([])) | length) + ((item.sniSuffixes | default([])) | length) > 0
+      - (haproxy.tlsPassthrough | map(attribute='name', default='') | select('eq', item.name | default('')) | list | length) == 1
+    fail_msg: >-
+      haproxy.tlsPassthrough entries need a unique lowercase name, a port and
+      at least one of sniHosts or sniSuffixes.
+    quiet: true
+  loop: "{{ haproxy.tlsPassthrough | default([]) }}"
+  loop_control:
+    label: "{{ item.name | default('?') }}"
+
 - name: Create haproxy service dir
   ansible.builtin.file:
     path: /services/haproxy

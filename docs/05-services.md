@@ -10,6 +10,8 @@ Haproxy load-balances all incoming http and https traffic from the Internet (por
 
 The web interface lets you view the health status of every backend node on both types of endpoints (server api and internet traffic).
 
+A host whose service terminates its own TLS (Teleport) cannot go through the HTTPS entryPoint: traefik gives an HTTPS router with a specific SNI rule precedence over a TCP passthrough router, and each HTTPS listener with a route covers its whole hostname (`*.example.com` also covers `teleport.core.example.com`), so the connection is terminated with the wildcard certificate and answered `404`. Give it a traefik entryPoint of its own (`traefik.ports`, exposed like websecure, with the same PROXY protocol trust), point the Gateway's TLS passthrough listener at it (`gateway.tlsPassthroughListeners[].port`), and have HAProxy send the host's SNI to that node port (`haproxy.tlsPassthrough` in `group_vars/gateway.yml`, see the [example](../ansible/inventory-example/group_vars/gateway.yml)). Roll the cluster side out first: the entryPoint and the listener are harmless until HAProxy sends traffic to them.
+
 ### Pi-Hole
 
 [Pi-hole](https://pi-hole.net/) is a Linux network-level advertisement and Internet tracker blocking application which acts as a DNS sinkhole and optionally a DHCP server, intended for use on a private network. It is designed for low-power embedded devices with network capability, such as the Raspberry Pi, but can be installed on almost any Linux machine.

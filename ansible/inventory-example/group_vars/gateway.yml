@@ -16,6 +16,17 @@ haproxy:
   # traefikHttpsPort: 8443       # traefik node port (TLS) while apisix owns 443
   # traefikHosts: []             # exact SNIs routed to traefik
   # traefikHostSuffixes: []      # SNI suffixes for wildcards
+  # --- TLS passthrough (teleport): SNIs sent to a node port that reaches a
+  # service terminating its own TLS, ahead of the ingress backends. Give it its
+  # own traefik entryPoint (gateway.tlsPassthroughListeners[].port): behind
+  # the HTTPS entryPoint a host under a wildcard listener is terminated and
+  # answered 404.
+  # tlsPassthrough:
+  #   - name: teleport
+  #     port: 8444                              # the entryPoint, exposed by the traefik Service
+  #     sniHosts: [teleport.core.example.com]
+  #     sniSuffixes: [.teleport.core.example.com]
+  #     # sendProxy: true                       # PROXY protocol v2, as the ingress backends
 pihole:
   enabled: false
   version: 2026.04.1
