@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.26.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.25.0...catalog-v0.26.0) (2026-12-12)
+
+
+### Features
+
+* **deps:** update kube-prometheus-stack docker tag to v96 ([c2d507d](https://github.com/this-is-tobi/ohmlab/commit/c2d507d0a991762bf335e0c8542f79d806f675d1))
+
+
+### Bug Fixes
+
+* **traefik:** attach the 421 route only to the listeners that cover the host ([423fe92](https://github.com/this-is-tobi/ohmlab/commit/423fe925d7acb5dd45bc951d7190d35b9653cc2d))
+
 ## [0.25.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.6...catalog-v0.25.0) (2026-12-12)
 
 
