@@ -1,8 +1,33 @@
 {{- if and .Values.gateway.enabled .Values.gateway.tlsPassthroughListeners }}
 {{- $gwName := .Values.gateway.name | default (dig "ohmlab" "names" "gateway" "ohmlab-gateway" (.Values.global | default dict)) }}
 {{- $gwNs := .Values.gateway.namespace | default "kube-system" }}
-{{- $httpsListeners := list "https-wildcard" "https-apex" }}
-{{- range .Values.gateway.extraWildcardListeners }}{{ $httpsListeners = append $httpsListeners .name }}{{ end }}
+{{- $listeners := list (dict "name" "https-wildcard" "host" (printf "*.%s" .Values.gateway.domain)) (dict "name" "https-apex" "host" .Values.gateway.domain) }}
+{{- range .Values.gateway.extraWildcardListeners }}{{ $listeners = append $listeners (dict "name" .name "host" .hostname) }}{{ end }}
+{{- /*
+Only the HTTPS listeners whose hostname overlaps a passthrough hostname:
+a parent that matches none is reported NoMatchingListenerHostname, and Argo CD
+shows the route Degraded for it. A hostname overlaps when it is equal, or
+when a wildcard's suffix is a suffix of the other (`*.example.com` covers
+`a.b.example.com`, and `*.b.example.com` overlaps it).
+*/}}
+{{- $parents := list }}
+{{- range $l := $listeners }}
+{{- $lsuffix := trimPrefix "*" $l.host }}
+{{- $overlap := false }}
+{{- range $p := $.Values.gateway.tlsPassthroughListeners }}
+{{- $psuffix := trimPrefix "*" $p.hostname }}
+{{- if and (hasPrefix "*." $l.host) (hasPrefix "*." $p.hostname) }}
+{{- if or (hasSuffix $lsuffix $psuffix) (hasSuffix $psuffix $lsuffix) }}{{ $overlap = true }}{{ end }}
+{{- else if hasPrefix "*." $l.host }}
+{{- if hasSuffix $lsuffix $p.hostname }}{{ $overlap = true }}{{ end }}
+{{- else if hasPrefix "*." $p.hostname }}
+{{- if hasSuffix $psuffix $l.host }}{{ $overlap = true }}{{ end }}
+{{- else if eq $l.host $p.hostname }}{{ $overlap = true }}
+{{- end }}
+{{- end }}
+{{- if $overlap }}{{ $parents = append $parents $l.name }}{{ end }}
+{{- end }}
+{{- if $parents }}
 ---
 # A browser that already holds an HTTP/2 connection to a host of the wildcard
 # certificate reuses it for any other host that certificate covers, a TLS
@@ -33,7 +58,7 @@ metadata:
     app.kubernetes.io/name: traefik
 spec:
   parentRefs:
-    {{- range $httpsListeners }}
+    {{- range $parents }}
     - name: {{ $gwName }}
       namespace: {{ $gwNs }}
       sectionName: {{ . }}
@@ -53,4 +78,5 @@ spec:
         - group: traefik.io
           kind: TraefikService
           name: noop@internal
+{{- end }}
 {{- end }}
