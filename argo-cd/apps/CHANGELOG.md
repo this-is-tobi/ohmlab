@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.25.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.6...catalog-v0.25.0) (2026-12-12)
+
+
+### Features
+
+* **deps:** update helm release loki to v22 ([a32396e](https://github.com/this-is-tobi/ohmlab/commit/a32396ecbf16ca0e3f61c0efe4f2efe63a022e20))
+* **traefik:** publish services outside the cluster and the dashboard ([821c583](https://github.com/this-is-tobi/ohmlab/commit/821c583bc4b4b98db9332097ae4c0532e12093a0))
+
+
+### Bug Fixes
+
+* **traefik:** answer 421 for the hosts of a tls passthrough listener ([62f15d8](https://github.com/this-is-tobi/ohmlab/commit/62f15d8d2d0b791f554644057a190752fec97288))
+* **traefik:** give tls passthrough listeners an entrypoint of their own ([f0cfd4e](https://github.com/this-is-tobi/ohmlab/commit/f0cfd4edf82e4d87ae006163de27ca989ba98032))
+* **traefik:** reach external services through the file provider ([dccc6bb](https://github.com/this-is-tobi/ohmlab/commit/dccc6bb93eee5d57d8f30ff8033a502c63f96daf))
+
 ## [0.24.6](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.24.5...catalog-v0.24.6) (2026-12-11)
 
 
