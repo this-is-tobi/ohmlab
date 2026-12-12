@@ -100,13 +100,19 @@ traefik:
     enabled: true
     spec:
       type: LoadBalancer
-      # Cluster (not Local): makes kube-proxy DNAT nodeIP:80/443 -> traefik
-      # on EVERY node via the Service's externalIPs list, regardless of
-      # which node a given traefik pod lands on. Known trade-off: this
-      # SNATs every connection to a pod IP before Traefik sees it, which
-      # defeats the PROXY protocol trustedIPs check below (the gateway's
-      # real IP never appears as the L4 peer) — see the dashboard-exposure
-      # note further down for the practical consequence.
+      # Cluster: kube-proxy DNATs nodeIP:80/443 -> traefik on EVERY node via
+      # the Service's externalIPs list, whichever node a traefik pod lands on.
+      # Trade-off: it SNATs every connection to the node's cilium_host (or
+      # pod) address before traefik sees it, so the PROXY protocol trustedIPs
+      # never match (the front proxy never appears as the L4 peer) and every
+      # client looks like the cluster: the lan-only gate admits everyone and
+      # CrowdSec whitelists every request.
+      # Local keeps the client address: only the nodes that run a traefik pod
+      # answer, and the PROXY protocol trust and the lan-only gate see real
+      # clients. Use it behind a front proxy that health-checks the nodes
+      # (the gateway HAProxy does) and spread the pods
+      # (topologySpreadConstraints with DoNotSchedule), else a node without a
+      # pod drops its connections.
       externalTrafficPolicy: Cluster
 
   log:
@@ -173,6 +179,24 @@ gateway:
   # any depth), so the connection is terminated with the wildcard
   # certificate and answered 404.
   tlsPassthroughListeners: []
+
+# Services outside the cluster (the gateway host's UIs: Pi-hole, the HAProxy
+# stats page) published through the Gateway (templates/external-services.yaml):
+# [{name, hostname, address, port, listener?, redirectRootTo?, lanOnly?}].
+# `redirectRootTo` sends `/` elsewhere (Pi-hole answers `/` with a 403 and
+# lives under /admin/). A route sits behind the lan-only Middleware unless an
+# entry sets `lanOnly: false`; that gate only holds once traefik sees the real
+# client address (service.spec.externalTrafficPolicy: Local). The leg from
+# traefik to the address is plain HTTP: the service keeps its own login.
+externalServices: []
+
+# The traefik dashboard and API, behind the lan-only Middleware, on
+# `hostname` (a listener of the Gateway covers it). Read-only, but it lists
+# every route and middleware of the cluster.
+dashboardRoute:
+  enabled: false
+  hostname: ""
+  listener: ""
 
 # CrowdSec bouncer plugin (templates/middleware-crowdsec-bouncer.yaml) —
 # active IP blocking at the edge, on top of the crowdsec app's detect+alert.

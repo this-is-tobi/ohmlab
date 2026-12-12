@@ -47,3 +47,18 @@ gateway:
 lanOnly:
   sourceRange:
   - 192.0.2.0/24 # documentation range (RFC 5737): replace with yours
+
+# Pages outside the cluster, e.g. the gateway host's UIs, published through the
+# Gateway behind the lan-only Middleware. That gate only holds once traefik
+# sees the real client: set traefik.service.spec.externalTrafficPolicy: Local
+# (with the pods spread over nodes) behind a front proxy that health-checks
+# the nodes.
+# externalServices:
+# - name: pihole
+#   hostname: pihole.example.com
+#   address: 192.0.2.10
+#   port: 5353
+#   redirectRootTo: /admin/
+# dashboardRoute:
+#   enabled: true
+#   hostname: traefik.example.com
