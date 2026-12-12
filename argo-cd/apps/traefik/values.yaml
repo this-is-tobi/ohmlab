@@ -195,6 +195,11 @@ gateway:
   # whole hostname (`*.example.com` covers every host below example.com, at
   # any depth), so the connection is terminated with the wildcard
   # certificate and answered 404.
+  #
+  # The same wildcard certificate also lets a browser reuse an open HTTP/2
+  # connection to another of its hosts for a passthrough host: the app answers
+  # 421 for these hostnames on the terminating listeners
+  # (templates/misdirected-routes.yaml), so the browser retries on a new one.
   tlsPassthroughListeners: []
 
 # Services outside the cluster (the gateway host's UIs: Pi-hole, the HAProxy

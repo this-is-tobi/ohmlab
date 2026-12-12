@@ -1,0 +1,56 @@
+{{- if and .Values.gateway.enabled .Values.gateway.tlsPassthroughListeners }}
+{{- $gwName := .Values.gateway.name | default (dig "ohmlab" "names" "gateway" "ohmlab-gateway" (.Values.global | default dict)) }}
+{{- $gwNs := .Values.gateway.namespace | default "kube-system" }}
+{{- $httpsListeners := list "https-wildcard" "https-apex" }}
+{{- range .Values.gateway.extraWildcardListeners }}{{ $httpsListeners = append $httpsListeners .name }}{{ end }}
+---
+# A browser that already holds an HTTP/2 connection to a host of the wildcard
+# certificate reuses it for any other host that certificate covers, a TLS
+# passthrough host included, and traefik, which does not serve that host on
+# the terminating listeners, answers 404. A 421 makes the browser retry on a
+# new connection, which the front proxy sends to the passthrough backend.
+# Traefik has no way to answer a fixed status other than a refusal: this
+# allow list matches no client (a documentation address) and refuses with 421.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: misdirected
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: traefik
+spec:
+  ipAllowList:
+    sourceRange:
+      - 192.0.2.254/32
+    rejectStatusCode: 421
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: misdirected-passthrough
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: traefik
+spec:
+  parentRefs:
+    {{- range $httpsListeners }}
+    - name: {{ $gwName }}
+      namespace: {{ $gwNs }}
+      sectionName: {{ . }}
+    {{- end }}
+  hostnames:
+    {{- range .Values.gateway.tlsPassthroughListeners }}
+    - {{ .hostname | quote }}
+    {{- end }}
+  rules:
+    - filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: misdirected
+      backendRefs:
+        - group: traefik.io
+          kind: TraefikService
+          name: noop@internal
+{{- end }}
