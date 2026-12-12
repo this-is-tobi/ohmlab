@@ -20,11 +20,28 @@ traefik:
     - name: crowdsec-bouncer-key
       secret:
         secretName: traefik-crowdsec-bouncer-key
+    # File provider: the services templates/dynamic-config.yaml renders for
+    # externalServices. Absent when there are none, the directory is then
+    # empty.
+    - name: dynamic-config
+      configMap:
+        name: traefik-dynamic
+        optional: true
 
   additionalVolumeMounts:
   - name: crowdsec-bouncer-key
     mountPath: /etc/traefik/crowdsec-bouncer
     readOnly: true
+  - name: dynamic-config
+    mountPath: /etc/traefik/dynamic-config
+    readOnly: true
+
+  # Not providers.file of the chart: it takes its content from these values,
+  # which cannot read the lists of this app. Enabling it would set a second
+  # --providers.file.directory.
+  additionalArguments:
+  - --providers.file.directory=/etc/traefik/dynamic-config
+  - --providers.file.watch=true
 
   podDisruptionBudget:
     enabled: true
@@ -183,6 +200,10 @@ gateway:
 # Services outside the cluster (the gateway host's UIs: Pi-hole, the HAProxy
 # stats page) published through the Gateway (templates/external-services.yaml):
 # [{name, hostname, address, port, listener?, redirectRootTo?, lanOnly?}].
+# The address reaches traefik through its file provider
+# (templates/dynamic-config.yaml), not an EndpointSlice: Argo CD excludes
+# EndpointSlices from its resources and would never create it. `address` is
+# an IP or a name that traefik resolves.
 # `redirectRootTo` sends `/` elsewhere (Pi-hole answers `/` with a 403 and
 # lives under /admin/). A route sits behind the lan-only Middleware unless an
 # entry sets `lanOnly: false`; that gate only holds once traefik sees the real

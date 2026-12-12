@@ -1,0 +1,30 @@
+{{- if .Values.externalServices }}
+{{- /*
+Dynamic configuration of traefik's file provider, mounted by the values of
+this app (additionalVolumes / additionalArguments): the address of each
+externalServices entry, as the service external-<name>@file its route
+references. The Gateway API needs an EndpointSlice for a backend outside the
+cluster, and Argo CD excludes EndpointSlices from its resources, so it would
+never create one.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: traefik-dynamic
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: traefik
+data:
+  dynamic.yaml: |
+    http:
+      services:
+        {{- range .Values.externalServices }}
+        {{- $name := required "externalServices[].name is required" .name }}
+        {{- $address := required (printf "externalServices[%s].address is required" $name) .address }}
+        {{- $port := required (printf "externalServices[%s].port is required" $name) .port }}
+        external-{{ $name }}:
+          loadBalancer:
+            servers:
+              - url: {{ printf "http://%s:%v" (ternary (printf "[%s]" $address) $address (contains ":" $address)) $port | quote }}
+        {{- end }}
+{{- end }}

@@ -3,51 +3,17 @@
 {{- $gwNs := .Values.gateway.namespace | default "kube-system" }}
 {{- /*
 Services that run outside the cluster (the gateway host's UIs), published
-through the Gateway: a Service without a selector whose EndpointSlice is the
-service's own address, and a route to it. Behind the lan-only Middleware
-unless an entry sets lanOnly: false. The leg from traefik to the address is
-plain HTTP.
+through the Gateway: a route to a service of traefik's file provider
+(templates/dynamic-config.yaml) that holds the address. Not a Service with an
+EndpointSlice: Argo CD excludes EndpointSlices from its resources and would
+never create it. Behind the lan-only Middleware unless an entry sets
+lanOnly: false. The leg from traefik to the address is plain HTTP.
 */}}
 {{- range .Values.externalServices }}
 {{- $name := required "externalServices[].name is required" .name }}
 {{- $hostname := required (printf "externalServices[%s].hostname is required" $name) .hostname }}
-{{- $address := required (printf "externalServices[%s].address is required" $name) .address }}
-{{- $port := required (printf "externalServices[%s].port is required" $name) .port }}
 {{- $lanOnly := true }}
 {{- if hasKey . "lanOnly" }}{{ $lanOnly = .lanOnly }}{{ end }}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: external-{{ $name }}
-  namespace: {{ $.Release.Namespace }}
-  labels:
-    app.kubernetes.io/name: traefik
-spec:
-  ports:
-    - name: http
-      port: {{ $port }}
-      targetPort: {{ $port }}
-      protocol: TCP
----
-apiVersion: discovery.k8s.io/v1
-kind: EndpointSlice
-metadata:
-  name: external-{{ $name }}
-  namespace: {{ $.Release.Namespace }}
-  labels:
-    kubernetes.io/service-name: external-{{ $name }}
-    app.kubernetes.io/name: traefik
-addressType: IPv4
-ports:
-  - name: http
-    port: {{ $port }}
-    protocol: TCP
-endpoints:
-  - addresses:
-      - {{ $address | quote }}
-    conditions:
-      ready: true
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -90,8 +56,9 @@ spec:
             name: lan-only
       {{- end }}
       backendRefs:
-        - name: external-{{ $name }}
-          port: {{ $port }}
+        - group: traefik.io
+          kind: TraefikService
+          name: external-{{ $name }}@file
 {{- end }}
 {{- if .Values.dashboardRoute.enabled }}
 {{- $hostname := required "dashboardRoute.hostname is required" .Values.dashboardRoute.hostname }}
