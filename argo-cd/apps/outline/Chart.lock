@@ -4,12 +4,12 @@ dependencies:
   version: 0.9.5
 - name: valkey
   repository: oci://ghcr.io/cloudpirates-io/helm-charts
-  version: 0.26.3
+  version: 0.26.4
 - name: cluster
   repository: https://cloudnative-pg.github.io/charts
   version: 0.9.0
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.1
-digest: sha256:672fc68a706542205f56565f1d641cd3e422ad768b7a1f5a99dac5d9d4f72a19
-generated: "2026-12-11T19:56:42.933755685Z"
+digest: sha256:38fc169df4c71b28d2f46b37fa3bd0e2c4a84585dbe16ec600fada242acb846c
+generated: "2026-12-14T03:11:57.714664892Z"
