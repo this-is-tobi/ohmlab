@@ -9,6 +9,9 @@ services:
       - 80:80
       - 443:443
       - 6443:6443
+{% for fwd in haproxy.tcpForwards | default([]) %}
+      - {{ fwd.port }}:{{ fwd.port }}
+{% endfor %}
       - {{ gatewayIp }}:8404:8404
     sysctls:
       - net.ipv4.ip_unprivileged_port_start=0

@@ -27,6 +27,17 @@ haproxy:
   #     sniHosts: [teleport.core.example.com]
   #     sniSuffixes: [.teleport.core.example.com]
   #     # sendProxy: true                       # PROXY protocol v2, as the ingress backends
+  # --- TCP forwards (mail, for instance): extra public ports sent to the node
+  # port of a NodePort Service with externalTrafficPolicy: Local, so the health
+  # check finds the node that runs the pod and the backend sees the gateway as
+  # the source of the PROXY header.
+  # tcpForwards:
+  #   - name: smtp
+  #     port: 25                  # public port on the gateway (never 80, 443, 6443, 8404)
+  #     nodePort: 30025
+  #     # sendProxy: true         # PROXY protocol v2: the backend must trust the gateway only
+  #     # maxConnsPerIp: 20       # concurrent connections per source address
+  #     # connRate: 30            # new connections per 10 s per source address
 pihole:
   enabled: false
   version: 2026.04.1
