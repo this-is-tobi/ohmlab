@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.26.1](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.26.0...catalog-v0.26.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **deps:** update cnpg postgres images ([5d4f780](https://github.com/this-is-tobi/ohmlab/commit/5d4f780aa933ce05ef0ad7276e8fdc2b12801e2f))
+* **deps:** update etcd docker tag to v0.9.3 ([4f641f1](https://github.com/this-is-tobi/ohmlab/commit/4f641f1b1d548c6baf8228256446670de0279fb3))
+* **deps:** update helm release alloy to v1.17.0 ([4ad32d8](https://github.com/this-is-tobi/ohmlab/commit/4ad32d8273d3b68622e2a0d22c35c7609ea41daf))
+* **deps:** update helm release argo-workflows to v2.0.22 ([ca741d7](https://github.com/this-is-tobi/ohmlab/commit/ca741d7f20ee9f5bdc47fbf31f12e09debe0aa4d))
+* **deps:** update helm release loki to v22.1.1 ([ef50ed6](https://github.com/this-is-tobi/ohmlab/commit/ef50ed6ca575ebbabfe072ed6369c7037e816eef))
+* **deps:** update helm release longhorn to v1.13.1 ([c721e98](https://github.com/this-is-tobi/ohmlab/commit/c721e984941d127e9497a4e8ce612ceb39695c0f))
+* **deps:** update helm release traefik to v43.3.0 ([08e2949](https://github.com/this-is-tobi/ohmlab/commit/08e2949c949028696f490c2383b65043aac89930))
+* **deps:** update keycloak docker tag to v0.24.2 ([e3a3727](https://github.com/this-is-tobi/ohmlab/commit/e3a372794d86833a645d92c3b764f8e473fa96ae))
+* **deps:** update kube-prometheus-stack docker tag to v96.2.2 ([0f51bfd](https://github.com/this-is-tobi/ohmlab/commit/0f51bfd06c533ae41b91dd2d29b0975b8584c4f8))
+* **deps:** update valkey docker tag to v0.26.4 ([0f2a541](https://github.com/this-is-tobi/ohmlab/commit/0f2a541e53a13a81e059c37fbcb3217b38398da9))
+* **deps:** update valkey docker tag to v0.27.0 ([cd43a0b](https://github.com/this-is-tobi/ohmlab/commit/cd43a0bcec4c0ea9321554ae01d679cbcd257125))
+
 ## [0.26.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.25.0...catalog-v0.26.0) (2026-12-12)
 
 
