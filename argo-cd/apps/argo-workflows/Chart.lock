@@ -1,9 +1,9 @@
 dependencies:
 - name: argo-workflows
   repository: https://argoproj.github.io/argo-helm
-  version: 2.0.21
+  version: 2.0.22
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.1
-digest: sha256:65ed7a4ff28fa9fd7bfb48a298de406bfabedaa7d9791e15d0900893cbdecfc6
-generated: "2026-12-08T14:09:10.760827531Z"
+digest: sha256:4af524ddbea5273b91107d06b7efcfe202b1025f0e4f14cd4eec512c4a94c777
+generated: "2026-12-15T01:16:56.748239126Z"
