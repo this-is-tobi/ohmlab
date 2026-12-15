@@ -1,18 +1,6 @@
 ---
-- name: Validate the TLS passthrough entries
-  ansible.builtin.assert:
-    that:
-      - (item.name | default('')) is match('^[a-z][a-z0-9_-]*$')
-      - (item.port | default(0) | int) > 0 and (item.port | default(0) | int) < 65536
-      - ((item.sniHosts | default([])) | length) + ((item.sniSuffixes | default([])) | length) > 0
-      - (haproxy.tlsPassthrough | map(attribute='name', default='') | select('eq', item.name | default('')) | list | length) == 1
-    fail_msg: >-
-      haproxy.tlsPassthrough entries need a unique lowercase name, a port and
-      at least one of sniHosts or sniSuffixes.
-    quiet: true
-  loop: "{{ haproxy.tlsPassthrough | default([]) }}"
-  loop_control:
-    label: "{{ item.name | default('?') }}"
+- name: Validate the haproxy variables
+  ansible.builtin.import_tasks: validate.yml
 
 - name: Create haproxy service dir
   ansible.builtin.file:
@@ -29,6 +17,14 @@
     owner: root
     group: root
     mode: "0644"
+    # A new container reads this file as soon as the compose task below
+    # recreates it, so check it with the service's own image first. The image
+    # runs as uid 99 and the temporary file is 0600.
+    validate: >-
+      docker run --rm --user root
+      -v %s:/usr/local/etc/haproxy/haproxy.cfg:ro
+      docker.io/haproxy:{{ haproxy.version }}
+      haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
   notify: Reload haproxy
 
 - name: Copy docker-compose file

@@ -180,6 +180,32 @@ backend tls_passthrough_{{ pt.name }}
   server {{ host }} {{ hostvars[host]['ansible_host'] }}:{{ pt.port }} check backup
 {% endfor %}
 {% endfor %}
+{% for fwd in haproxy.tcpForwards | default([]) %}
+
+# TCP forward {{ fwd.name }}: public port {{ fwd.port }} to node port {{ fwd.nodePort }}.
+# The Service must be externalTrafficPolicy: Local: only the node that runs the
+# pod passes the check, and the backend sees the gateway as the source, so its
+# PROXY protocol trust matches.
+frontend tcp_{{ fwd.name }}
+  bind *:{{ fwd.port }}
+  stick-table type ip size 100k expire 60s store conn_cur,conn_rate(10s)
+  tcp-request connection track-sc0 src
+  tcp-request connection reject if { sc0_conn_cur gt {{ fwd.maxConnsPerIp | default(20) }} }
+  tcp-request connection reject if { sc0_conn_rate gt {{ fwd.connRate | default(30) }} }
+  default_backend tcp_{{ fwd.name }}_nodes
+
+backend tcp_{{ fwd.name }}_nodes
+  mode tcp
+  balance leastconn
+  option tcp-check
+  default-server inter 5s downinter 2s rise 2 fall 3 maxconn 512{{ ' send-proxy-v2' if (fwd.sendProxy | default(true)) else '' }}
+{% for host in groups['workers'] %}
+  server {{ host }} {{ hostvars[host]['ansible_host'] }}:{{ fwd.nodePort }} check
+{% endfor %}
+{% for host in groups['masters'] %}
+  server {{ host }} {{ hostvars[host]['ansible_host'] }}:{{ fwd.nodePort }} check backup
+{% endfor %}
+{% endfor %}
 
 backend k3s_api_server
   mode tcp

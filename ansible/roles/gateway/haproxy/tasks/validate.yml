@@ -1,0 +1,46 @@
+---
+- name: Validate the TLS passthrough entries
+  ansible.builtin.assert:
+    that:
+      - (item.name | default('')) is match('^[a-z][a-z0-9_-]*$')
+      - (item.port | default(0) | int) > 0 and (item.port | default(0) | int) < 65536
+      - ((item.sniHosts | default([])) | length) + ((item.sniSuffixes | default([])) | length) > 0
+      - (haproxy.tlsPassthrough | map(attribute='name', default='') | select('eq', item.name | default('')) | list | length) == 1
+    fail_msg: >-
+      haproxy.tlsPassthrough entries need a unique lowercase name, a port and
+      at least one of sniHosts or sniSuffixes.
+    quiet: true
+  loop: "{{ haproxy.tlsPassthrough | default([]) }}"
+  loop_control:
+    label: "{{ item.name | default('?') }}"
+
+# The ports already bound on the gateway host would make docker fail to start
+# the container once the compose file publishes them: haproxy's own frontends
+# (80, 443, 6443, 8404), sshd, pihole (53, 5353), the crowdsec API (8080) and
+# the wireguard UI (51821).
+- name: Validate the TCP forward entries
+  vars:
+    haproxy_reserved_ports: "{{ [22, 53, 80, 443, 5353, 6443, 8080, 8404, 51821, ansible_port | default(22) | int] }}"
+    haproxy_forward_names: "{{ haproxy.tcpForwards | map(attribute='name', default='') | list }}"
+  ansible.builtin.assert:
+    that:
+      - (item.name | default('')) is match('^[a-z][a-z0-9_-]*$')
+      - (haproxy_forward_names | select('eq', item.name | default('')) | list | length) == 1
+      # A backend is named <name>_nodes: another entry must not be called that.
+      - (item.name ~ '_nodes') not in haproxy_forward_names
+      - item.port is integer and item.port > 0 and item.port < 65536
+      - item.port not in haproxy_reserved_ports
+      - (haproxy.tcpForwards | map(attribute='port', default=0) | select('eq', item.port) | list | length) == 1
+      - item.nodePort is integer and item.nodePort > 0 and item.nodePort < 65536
+      - item.maxConnsPerIp is not defined or (item.maxConnsPerIp is integer and item.maxConnsPerIp > 0)
+      - item.connRate is not defined or (item.connRate is integer and item.connRate > 0)
+      - item.sendProxy is not defined or item.sendProxy is boolean
+    fail_msg: >-
+      haproxy.tcpForwards entries need a unique lowercase name, an integer
+      port that is unique and free on the gateway (not {{ haproxy_reserved_ports | join(', ') }}),
+      an integer nodePort, and, when set, a boolean sendProxy and positive
+      integer maxConnsPerIp and connRate.
+    quiet: true
+  loop: "{{ haproxy.tcpForwards | default([]) }}"
+  loop_control:
+    label: "{{ item.name | default('?') }}"
