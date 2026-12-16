@@ -1,0 +1,109 @@
+---
+# Waits until the cluster is whole again after the node came back, one bounded wait
+# at a time. The API may be down while a single control-plane node reboots, so a
+# failing answer is just "not yet".
+- name: Node
+  block:
+    - name: Wait for the node to be Ready
+      ansible.builtin.command: k3s kubectl get node {{ common_upgrade_node_name }} -o json --request-timeout=15s
+      delegate_to: "{{ common_upgrade_ctl }}"
+      register: common_upgrade_node_raw
+      until:
+        - common_upgrade_node_raw.rc | default(1) == 0
+        - (common_upgrade_node_raw.stdout | from_json).status.conditions | default([]) | selectattr('type', 'equalto', 'Ready') | selectattr('status', 'equalto', 'True') | list | length > 0
+      retries: "{{ (common_upgrade_node_ready_timeout | int // common_upgrade_poll_delay | int) + 1 }}"
+      delay: "{{ common_upgrade_poll_delay }}"
+      ignore_unreachable: true
+      changed_when: false
+      check_mode: false
+  rescue:
+    - name: Stop, the node is not Ready
+      ansible.builtin.fail:
+        msg: "Node {{ common_upgrade_node_name }} was not Ready {{ common_upgrade_node_ready_timeout }}s after the reboot. It stays cordoned: look at it, then run again."
+
+- name: DaemonSet pods
+  block:
+    - name: Wait for the DaemonSet pods on the node
+      ansible.builtin.command: k3s kubectl get pods -A --field-selector spec.nodeName={{ common_upgrade_node_name }} -o json --request-timeout=30s
+      delegate_to: "{{ common_upgrade_ctl }}"
+      register: common_upgrade_node_pods_raw
+      until:
+        - common_upgrade_node_pods_raw.rc | default(1) == 0
+        - common_upgrade_daemonset_pods_pending | length == 0
+      retries: "{{ (common_upgrade_recovery_timeout | int // common_upgrade_poll_delay | int) + 1 }}"
+      delay: "{{ common_upgrade_poll_delay }}"
+      ignore_unreachable: true
+      changed_when: false
+      check_mode: false
+  rescue:
+    - name: Stop, a DaemonSet pod is not Ready
+      ansible.builtin.fail:
+        msg: >-
+          DaemonSet pod(s) {{ common_upgrade_daemonset_pods_pending | default([]) | join(', ') }} on {{ common_upgrade_node_name }}
+          were not Ready {{ common_upgrade_recovery_timeout }}s after it came back. It stays cordoned.
+
+- name: Workloads
+  block:
+    - name: Wait for the workloads that were available before
+      ansible.builtin.command: k3s kubectl get deployments,statefulsets,daemonsets -A -o json --request-timeout=60s
+      delegate_to: "{{ common_upgrade_ctl }}"
+      register: common_upgrade_workloads_raw
+      until:
+        - common_upgrade_workloads_raw.rc | default(1) == 0
+        - common_upgrade_baseline | select('in', common_upgrade_workloads_status.down) | list | length == 0
+      retries: "{{ (common_upgrade_recovery_timeout | int // common_upgrade_poll_delay | int) + 1 }}"
+      delay: "{{ common_upgrade_poll_delay }}"
+      ignore_unreachable: true
+      changed_when: false
+      check_mode: false
+  rescue:
+    - name: Stop, a workload did not come back
+      ansible.builtin.fail:
+        msg: >-
+          {{ common_upgrade_baseline | select('in', common_upgrade_workloads_status.down | default([])) | join(', ') }}
+          did not get all its replicas back {{ common_upgrade_recovery_timeout }}s after {{ common_upgrade_node_name }} came back.
+          The node stays cordoned.
+
+- name: Volumes
+  when: "'volumes.longhorn.io' in common_upgrade_state.crds"
+  block:
+    - name: Wait for the storage volumes to be healthy
+      ansible.builtin.command: k3s kubectl get volumes.longhorn.io -A -o json --request-timeout=60s
+      delegate_to: "{{ common_upgrade_ctl }}"
+      register: common_upgrade_volumes_raw
+      until:
+        - common_upgrade_volumes_raw.rc | default(1) == 0
+        - (common_upgrade_volumes_raw.stdout | from_json)['items'] | selectattr('status.state', 'equalto', 'attached') | rejectattr('status.robustness', 'equalto', 'healthy') | list | length == 0
+      retries: "{{ (common_upgrade_recovery_timeout | int // common_upgrade_poll_delay | int) + 1 }}"
+      delay: "{{ common_upgrade_poll_delay }}"
+      ignore_unreachable: true
+      changed_when: false
+      check_mode: false
+  rescue:
+    - name: Stop, a volume is not healthy
+      ansible.builtin.fail:
+        msg: >-
+          Storage volumes are still not healthy {{ common_upgrade_recovery_timeout }}s after {{ common_upgrade_node_name }} came back
+          (replicas rebuilding?). The node stays cordoned.
+
+- name: Databases
+  when: "'clusters.postgresql.cnpg.io' in common_upgrade_state.crds"
+  block:
+    - name: Wait for the database clusters to be healthy
+      ansible.builtin.command: k3s kubectl get clusters.postgresql.cnpg.io -A -o json --request-timeout=60s
+      delegate_to: "{{ common_upgrade_ctl }}"
+      register: common_upgrade_pg_raw
+      until:
+        - common_upgrade_pg_raw.rc | default(1) == 0
+        - (common_upgrade_pg_raw.stdout | from_json)['items'] | map(attribute='status.readyInstances', default=0) | list == (common_upgrade_pg_raw.stdout | from_json)['items'] | map(attribute='status.instances', default=0) | list
+      retries: "{{ (common_upgrade_recovery_timeout | int // common_upgrade_poll_delay | int) + 1 }}"
+      delay: "{{ common_upgrade_poll_delay }}"
+      ignore_unreachable: true
+      changed_when: false
+      check_mode: false
+  rescue:
+    - name: Stop, a database is not healthy
+      ansible.builtin.fail:
+        msg: >-
+          A database cluster is still missing instances {{ common_upgrade_recovery_timeout }}s after {{ common_upgrade_node_name }} came back.
+          The node stays cordoned.

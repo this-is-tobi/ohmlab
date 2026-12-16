@@ -1,0 +1,19 @@
+---
+# A real run stops on the first failed gate. A dry run reports the failure,
+# remembers it so the run ends non-zero, and goes on to show the rest.
+- name: Check the health gates
+  ansible.builtin.include_tasks: gates.yml
+  when: not ansible_check_mode
+
+- name: Check the health gates in a dry run
+  when: ansible_check_mode
+  block:
+    - name: Evaluate the gates
+      ansible.builtin.include_tasks: gates.yml
+  rescue:
+    - name: Remember that a real run would stop
+      ansible.builtin.set_fact:
+        common_upgrade_check_failed: true
+        common_upgrade_warnings: >-
+          {{ (common_upgrade_warnings | default([]))
+             + ['a real run would stop: ' ~ (ansible_failed_result.msg | default('') | string).splitlines() | join(' ')] }}

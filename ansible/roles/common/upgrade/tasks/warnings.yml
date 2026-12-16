@@ -1,0 +1,54 @@
+---
+# What draining this node would interrupt, as warnings: workloads that run a
+# single replica here, and disruption budgets that allow nothing. Database
+# primaries are left out, the switchover moves them first.
+- name: Read the pods on the node
+  ansible.builtin.command: k3s kubectl get pods -A --field-selector spec.nodeName={{ common_upgrade_node_name }} -o json --request-timeout=60s
+  delegate_to: "{{ common_upgrade_ctl }}"
+  register: common_upgrade_node_pods_raw
+  changed_when: false
+  check_mode: false
+
+- name: Read the disruption budgets
+  ansible.builtin.command: k3s kubectl get pdb -A -o json --request-timeout=60s
+  delegate_to: "{{ common_upgrade_ctl }}"
+  register: common_upgrade_pdb_raw
+  changed_when: false
+  check_mode: false
+
+- name: Collect what the drain would interrupt
+  ansible.builtin.set_fact:
+    common_upgrade_warnings: >-
+      {%- macro matches(selector, labels) -%}
+      {%- set m = namespace(ok=selector | length > 0) -%}
+      {%- for k, v in selector.items() -%}{%- if labels.get(k) != v -%}{%- set m.ok = false -%}{%- endif -%}{%- endfor -%}
+      {{ m.ok }}
+      {%- endmacro -%}
+      {%- set ns = namespace(pods=[], out=[]) -%}
+      {%- for pod in (common_upgrade_node_pods_raw.stdout | from_json)['items'] -%}
+      {%- if pod.status.phase | default('') == 'Running'
+            and pod.metadata.ownerReferences | default([]) | selectattr('kind', 'equalto', 'DaemonSet') | list | length == 0 -%}
+      {%- set ns.pods = ns.pods + [pod] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- for item in (common_upgrade_workloads_raw.stdout | from_json)['items'] if item.kind in ['Deployment', 'StatefulSet'] and item.spec.replicas | default(1) == 1 -%}
+      {%- set found = namespace(any=false) -%}
+      {%- for pod in ns.pods if pod.metadata.namespace == item.metadata.namespace and matches(item.spec.selector.matchLabels | default({}), pod.metadata.labels | default({})) -%}
+      {%- set found.any = true -%}
+      {%- endfor -%}
+      {%- if found.any -%}
+      {%- set ns.out = ns.out + [item.metadata.namespace ~ '/' ~ item.kind ~ '/' ~ item.metadata.name ~ ' runs a single replica, on ' ~ common_upgrade_node_name ~ ': it is unavailable while the node is drained'] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- for pdb in (common_upgrade_pdb_raw.stdout | from_json)['items'] if pdb.status.disruptionsAllowed | default(1) == 0 -%}
+      {%- set held = namespace(names=[]) -%}
+      {%- for pod in ns.pods if pod.metadata.namespace == pdb.metadata.namespace
+            and 'cnpg.io/cluster' not in pod.metadata.labels | default({})
+            and matches(pdb.spec.selector.matchLabels | default({}), pod.metadata.labels | default({})) -%}
+      {%- set held.names = held.names + [pod.metadata.name] -%}
+      {%- endfor -%}
+      {%- if held.names -%}
+      {%- set ns.out = ns.out + ['PodDisruptionBudget ' ~ pdb.metadata.namespace ~ '/' ~ pdb.metadata.name ~ ' allows no disruption, the drain waits on ' ~ (held.names | join(', '))] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ (common_upgrade_warnings | default([])) + ns.out }}

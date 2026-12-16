@@ -50,6 +50,27 @@
     - os-upgrade
     - never
 
+# A dry run changes nothing, so it ends non-zero when a real run would stop on a health gate
+- name: OS Upgrade (dry run verdict)
+  hosts: all
+  gather_facts: false
+  vars:
+    common_upgrade_would_stop: >-
+      {%- set ns = namespace(hosts=[]) -%}
+      {%- for host in ansible_play_hosts_all if hostvars[host].common_upgrade_check_failed | default(false) | bool -%}
+      {%- set ns.hosts = ns.hosts + [host] -%}
+      {%- endfor -%}
+      {{ ns.hosts | join(', ') }}
+  tasks:
+    - name: Fail when a real run would stop
+      ansible.builtin.fail:
+        msg: "A real run would stop, see the warnings above: {{ common_upgrade_would_stop }}"
+      run_once: true
+      when: ansible_check_mode and common_upgrade_would_stop | length > 0
+  tags:
+    - os-upgrade
+    - never
+
 # All
 - name: Debian Dist-Upgrade
   hosts: all

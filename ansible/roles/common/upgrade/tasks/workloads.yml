@@ -1,0 +1,20 @@
+---
+# Takes the baseline of what is running: every workload that is fully available
+# now is what recovery waits for after the reboot. One that is already down is
+# reported and never waited for, so an old fault cannot hold the run forever.
+- name: Read the workloads
+  ansible.builtin.command: k3s kubectl get deployments,statefulsets,daemonsets -A -o json --request-timeout=60s
+  delegate_to: "{{ common_upgrade_ctl }}"
+  register: common_upgrade_workloads_raw
+  changed_when: false
+  check_mode: false
+
+- name: Record the baseline
+  ansible.builtin.set_fact:
+    common_upgrade_baseline: "{{ common_upgrade_workloads_status.ready }}"
+    common_upgrade_warnings: >-
+      {%- set ns = namespace(out=common_upgrade_warnings | default([])) -%}
+      {%- for key in common_upgrade_workloads_status.down -%}
+      {%- set ns.out = ns.out + [key ~ ' is not fully available before the upgrade, it is not waited for'] -%}
+      {%- endfor -%}
+      {{ ns.out }}
