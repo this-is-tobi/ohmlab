@@ -1,4 +1,91 @@
 ---
-- name: Upgrade a host outside the cluster
-  ansible.builtin.debug:
-    msg: "host upgrade of {{ inventory_hostname }}"
+# A host outside the cluster (a gateway, a DNS or proxy box): no drain, but nothing
+# in front of the cluster is touched while the cluster is unhealthy, and what it
+# ran before the reboot must run after it.
+- name: Work out what upgrading this host involves
+  ansible.builtin.include_tasks: plan.yml
+
+- name: Report that there is nothing to do
+  ansible.builtin.include_tasks: report.yml
+  when: common_upgrade_nothing_to_do
+
+- name: Leave a host that needs nothing alone
+  ansible.builtin.meta: end_host
+  when: common_upgrade_nothing_to_do
+
+- name: Find a control-plane host to check the cluster through
+  block:
+    - name: Pick the control-plane host
+      ansible.builtin.include_tasks: ctl.yml
+  rescue:
+    - name: Go on without a cluster check
+      ansible.builtin.set_fact:
+        common_upgrade_ctl: ""
+        common_upgrade_warnings: "{{ (common_upgrade_warnings | default([])) + ['no control-plane host answered, the cluster health gate skipped'] }}"
+
+- name: Check the cluster is healthy before touching this host
+  when: common_upgrade_ctl | default('') != ''
+  block:
+    - name: Read the cluster
+      ansible.builtin.include_tasks: state.yml
+    - name: Check the gates
+      ansible.builtin.include_tasks: gates-run.yml
+      vars:
+        common_upgrade_node_name: ""
+
+- name: Remember which containers run
+  ansible.builtin.shell: command -v docker > /dev/null && docker ps --format '{{ '{{.Names}}' }}' || true
+  register: common_upgrade_containers
+  changed_when: false
+  check_mode: false
+
+- name: Report, and stop here in check mode
+  ansible.builtin.include_tasks: report.yml
+  when: ansible_check_mode
+
+- name: Upgrade
+  ansible.builtin.include_tasks: upgrade.yml
+
+- name: Reboot
+  ansible.builtin.include_tasks: reboot.yml
+
+- name: Wait for the system to be up
+  when: ansible_service_mgr | default('systemd') == 'systemd'
+  block:
+    - name: Wait until systemd reports the system running
+      ansible.builtin.shell: systemctl is-system-running || true  # noqa command-instead-of-module
+      register: common_upgrade_system
+      until: common_upgrade_system.stdout | trim in ['running', 'degraded']
+      retries: "{{ (common_upgrade_recovery_timeout | int // common_upgrade_poll_delay | int) + 1 }}"
+      delay: "{{ common_upgrade_poll_delay }}"
+      changed_when: false
+      check_mode: false
+    - name: Warn about a degraded system
+      ansible.builtin.set_fact:
+        common_upgrade_warnings: "{{ (common_upgrade_warnings | default([])) + ['systemd reports the system degraded after the upgrade: check systemctl --failed'] }}"
+      when: common_upgrade_system.stdout | trim == 'degraded'
+  rescue:
+    - name: Stop, the system did not come up
+      ansible.builtin.fail:
+        msg: "{{ inventory_hostname }} did not report a running system {{ common_upgrade_recovery_timeout }}s after the upgrade (systemctl is-system-running: {{ common_upgrade_system.stdout | default('no answer') | trim }})."
+
+- name: Wait for the containers
+  when: common_upgrade_containers.stdout_lines | length > 0
+  block:
+    - name: Wait until every container that ran before runs again
+      ansible.builtin.shell: docker ps --format '{{ '{{.Names}}' }}'
+      register: common_upgrade_containers_after
+      until: common_upgrade_containers.stdout_lines | reject('in', common_upgrade_containers_after.stdout_lines) | list | length == 0
+      retries: "{{ (common_upgrade_recovery_timeout | int // common_upgrade_poll_delay | int) + 1 }}"
+      delay: "{{ common_upgrade_poll_delay }}"
+      changed_when: false
+      check_mode: false
+  rescue:
+    - name: Stop, a container did not come back
+      ansible.builtin.fail:
+        msg: >-
+          Container(s) {{ common_upgrade_containers.stdout_lines | reject('in', common_upgrade_containers_after.stdout_lines | default([])) | join(', ') }}
+          on {{ inventory_hostname }} did not run again {{ common_upgrade_recovery_timeout }}s after the upgrade.
+
+- name: Report
+  ansible.builtin.include_tasks: report.yml

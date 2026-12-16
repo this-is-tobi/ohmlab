@@ -1,0 +1,33 @@
+---
+# Internal views over the raw kubectl answers that the polling tasks register.
+# Evaluated where they are used, so each poll sees its own answer.
+
+# Fully available workloads and workloads that want replicas but lack them.
+common_upgrade_workloads_status: >-
+  {%- set ns = namespace(ready=[], down=[]) -%}
+  {%- for item in (common_upgrade_workloads_raw.stdout | from_json)['items'] -%}
+  {%- set key = item.metadata.namespace ~ '/' ~ item.kind ~ '/' ~ item.metadata.name -%}
+  {%- if item.kind == 'DaemonSet' -%}
+  {%- set desired = item.status.desiredNumberScheduled | default(0) -%}
+  {%- set ready = item.status.numberReady | default(0) -%}
+  {%- else -%}
+  {%- set desired = item.spec.replicas | default(1) -%}
+  {%- set ready = item.status.readyReplicas | default(0) -%}
+  {%- endif -%}
+  {%- if desired > 0 -%}
+  {%- if ready >= desired -%}{%- set ns.ready = ns.ready + [key] -%}{%- else -%}{%- set ns.down = ns.down + [key] -%}{%- endif -%}
+  {%- endif -%}
+  {%- endfor -%}
+  {{ {'ready': ns.ready, 'down': ns.down} }}
+
+# DaemonSet pods on the node that are not Ready.
+common_upgrade_daemonset_pods_pending: >-
+  {%- set ns = namespace(out=[]) -%}
+  {%- for pod in (common_upgrade_node_pods_raw.stdout | from_json)['items'] -%}
+  {%- if pod.metadata.ownerReferences | default([]) | selectattr('kind', 'equalto', 'DaemonSet') | list | length > 0 -%}
+  {%- if pod.status.conditions | default([]) | selectattr('type', 'equalto', 'Ready') | selectattr('status', 'equalto', 'True') | list | length == 0 -%}
+  {%- set ns.out = ns.out + [pod.metadata.namespace ~ '/' ~ pod.metadata.name] -%}
+  {%- endif -%}
+  {%- endif -%}
+  {%- endfor -%}
+  {{ ns.out }}

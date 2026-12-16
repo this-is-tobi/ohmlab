@@ -1,4 +1,62 @@
 ---
-- name: Upgrade a cluster node
-  ansible.builtin.debug:
-    msg: "node upgrade of {{ inventory_hostname }}"
+# One cluster node, start to finish. Any failure stops the run and leaves the node
+# cordoned and marked, so a rerun picks it up where it stopped.
+- name: Pick the control-plane host
+  ansible.builtin.include_tasks: ctl.yml
+
+- name: Read the cluster
+  ansible.builtin.include_tasks: state.yml
+
+- name: Check the cluster is healthy
+  ansible.builtin.include_tasks: gates-run.yml
+
+- name: Work out what upgrading this node involves
+  ansible.builtin.include_tasks: plan.yml
+
+- name: Remember whether an earlier run left this node cordoned
+  ansible.builtin.set_fact:
+    common_upgrade_resuming: >-
+      {%- set ns = namespace(value=false) -%}
+      {%- for node in common_upgrade_state.nodes if node.metadata.name == common_upgrade_node_name -%}
+      {%- if common_upgrade_annotation in (node.metadata.annotations | default({})) -%}{%- set ns.value = true -%}{%- endif -%}
+      {%- endfor -%}
+      {{ ns.value }}
+
+- name: Report that there is nothing to do
+  ansible.builtin.include_tasks: report.yml
+  when: common_upgrade_nothing_to_do and not common_upgrade_resuming
+
+- name: Leave a node that needs nothing alone
+  ansible.builtin.meta: end_host
+  when: common_upgrade_nothing_to_do and not common_upgrade_resuming
+
+- name: Take the baseline of what is running
+  ansible.builtin.include_tasks: workloads.yml
+
+- name: Collect what a drain would interrupt
+  ansible.builtin.include_tasks: warnings.yml
+
+- name: Report, and stop here in check mode
+  ansible.builtin.include_tasks: report.yml
+  when: ansible_check_mode
+
+- name: Take the node out, upgrade it and bring it back up
+  when: not common_upgrade_nothing_to_do
+  block:
+    - name: Hand database primaries over
+      ansible.builtin.include_tasks: cnpg.yml
+    - name: Drain
+      ansible.builtin.include_tasks: drain.yml
+    - name: Upgrade
+      ansible.builtin.include_tasks: upgrade.yml
+    - name: Reboot
+      ansible.builtin.include_tasks: reboot.yml
+
+- name: Wait for the cluster to recover
+  ansible.builtin.include_tasks: recover.yml
+
+- name: Put the node back
+  ansible.builtin.include_tasks: uncordon.yml
+
+- name: Report
+  ansible.builtin.include_tasks: report.yml

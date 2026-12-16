@@ -1,6 +1,7 @@
 ---
 # Health gates over common_upgrade_state. Reads state, changes nothing: it stops
 # the run when the cluster is not in a state where taking this node down is safe.
+# An empty common_upgrade_node_name checks the cluster alone, for a host outside it.
 
 - name: Work out which nodes are Ready
   ansible.builtin.set_fact:
@@ -20,9 +21,9 @@
     common_upgrade_gate_nodes: >-
       {%- set ns = namespace(out=[]) -%}
       {%- set names = common_upgrade_state.nodes | map(attribute='metadata.name') | list -%}
-      {%- if common_upgrade_node_name not in names -%}
+      {%- if common_upgrade_node_name and common_upgrade_node_name not in names -%}
       {%- set ns.out = ns.out + [common_upgrade_node_name ~ ' is not a node of the cluster (set common_upgrade_node_name when the inventory name differs from the node name)'] -%}
-      {%- elif common_upgrade_node_name not in common_upgrade_gate_ready -%}
+      {%- elif common_upgrade_node_name and common_upgrade_node_name not in common_upgrade_gate_ready -%}
       {%- set ns.out = ns.out + [common_upgrade_node_name ~ ' (the node being upgraded) is not Ready'] -%}
       {%- endif -%}
       {%- for node in common_upgrade_state.nodes -%}
