@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.26.3](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.26.2...catalog-v0.26.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** update ghcr.io/this-is-tobi/ohmlab/controller docker tag to v0.11.6 ([6f888f9](https://github.com/this-is-tobi/ohmlab/commit/6f888f9115fe99a9d35c8b8e98d786897540eda6))
+* **deps:** update helm release mattermost-team-edition to v6.6.114 ([e437b23](https://github.com/this-is-tobi/ohmlab/commit/e437b237a70da2f4710145aa5c6d6d509e0946f9))
+
 ## [0.26.2](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.26.1...catalog-v0.26.2) (2026-12-16)
 
 
