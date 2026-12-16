@@ -65,7 +65,7 @@ wireguard:
 crowdsec:
   enabled: false
   # renovate: datasource=docker depName=crowdsecurity/crowdsec versioning=semver
-  version: v1.7.7
+  version: v1.8.3
   gid: "1000"
   # console_key: "{{ vault_crowdsec_console_key | default('') }}"
   # console_name: ""       # engine name shown in the console
