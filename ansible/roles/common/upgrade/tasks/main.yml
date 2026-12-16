@@ -1,25 +1,17 @@
 ---
-- name: Update all packages on a Debian/Ubuntu
-  ansible.builtin.apt:
-    update_cache: true
-    upgrade: dist
-
-- name: Check if reboot is required
-  ansible.builtin.stat:
-    path: /var/run/reboot-required
-  register: common_upgrade_reboot_required
-
-- name: Reboot if required by the system
-  ansible.builtin.reboot:
-    msg: Rebooting to apply system updates
-    reboot_timeout: 300
-  when: common_upgrade_reboot_required.stat.exists
-
-- name: Verify new kernel version
-  ansible.builtin.command: uname -mrs
-  register: common_uname_result
-  changed_when: false
-
-- name: Display new kernel version
+- name: Skip hosts that are not apt based
   ansible.builtin.debug:
-    var: common_uname_result.stdout_lines
+    msg: "{{ inventory_hostname }} is not apt based ({{ ansible_pkg_mgr | default('unknown') }}), nothing to upgrade here"
+  when: ansible_pkg_mgr | default('') != 'apt'
+
+- name: End the play for hosts that are not apt based
+  ansible.builtin.meta: end_host
+  when: ansible_pkg_mgr | default('') != 'apt'
+
+- name: Upgrade a cluster node
+  ansible.builtin.include_tasks: node.yml
+  when: inventory_hostname in groups['k3s'] | default([])
+
+- name: Upgrade a host outside the cluster
+  ansible.builtin.include_tasks: host.yml
+  when: inventory_hostname not in groups['k3s'] | default([])

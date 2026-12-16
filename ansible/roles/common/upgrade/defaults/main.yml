@@ -1,3 +1,34 @@
 ---
-# common/upgrade defaults — no configurable variables.
-# Performs apt dist-upgrade and reboots if required.
+# common/upgrade — rolling OS upgrade: one host at a time, cluster nodes cordoned,
+# drained and checked before and after. Every timeout is in seconds and sized for
+# slow hosts (SD cards, USB disks, spinning disks).
+
+# Longest an apt run may take, including the kernel and firmware packages.
+common_upgrade_apt_timeout: 3600
+# How long to wait for another apt/dpkg process to release its lock.
+common_upgrade_apt_lock_timeout: 600
+# Longest a node drain may take. Evictions wait on PodDisruptionBudgets and on
+# storage replicas rebuilding, so this must be generous.
+common_upgrade_drain_timeout: 900
+# Longest a host may take to come back from a reboot (ssh answering again).
+common_upgrade_reboot_timeout: 900
+# Longest a rebooted node may take to report Ready.
+common_upgrade_node_ready_timeout: 900
+# Longest to wait for workloads, volumes and databases to recover before the
+# run stops instead of moving on to the next node.
+common_upgrade_recovery_timeout: 1800
+# Pause between two polls of the cluster.
+common_upgrade_poll_delay: 15
+
+# Reboot even when the system does not ask for it.
+common_upgrade_force_reboot: false
+# Let the drain evict pods that no controller owns (they are lost for good).
+common_upgrade_drain_force: false
+
+# Nodes the run leaves alone (not upgraded, not counted as unhealthy).
+common_upgrade_ignore_nodes: []
+# Health gates to skip, by name: nodes, quorum, upgrade-controller, storage, databases.
+common_upgrade_skip_gates: []
+
+# Marks a node this role cordoned, so a rerun resumes it instead of refusing.
+common_upgrade_annotation: ohmlab.fr/os-upgrade-cordon

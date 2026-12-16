@@ -1,0 +1,4 @@
+---
+- name: Upgrade a host outside the cluster
+  ansible.builtin.debug:
+    msg: "host upgrade of {{ inventory_hostname }}"
