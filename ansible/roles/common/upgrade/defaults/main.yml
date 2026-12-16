@@ -32,3 +32,5 @@ common_upgrade_skip_gates: []
 
 # Marks a node this role cordoned, so a rerun resumes it instead of refusing.
 common_upgrade_annotation: ohmlab.fr/os-upgrade-cordon
+# Node name as the cluster knows it, when it differs from the inventory name.
+common_upgrade_node_name: "{{ inventory_hostname }}"

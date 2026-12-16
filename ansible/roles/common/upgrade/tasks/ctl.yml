@@ -1,0 +1,33 @@
+---
+# Picks the control-plane host that runs kubectl for this node: the first one that
+# answers /readyz and is not the node being upgraded (it is its own entry point
+# only when it is the only control-plane host, where the API goes down with it).
+- name: List the control-plane hosts to ask
+  ansible.builtin.set_fact:
+    common_upgrade_ctl_candidates: >-
+      {%- set others = groups['masters'] | default([]) | reject('equalto', inventory_hostname) | list -%}
+      {{ others if others else (groups['masters'] | default([])) }}
+
+- name: Ask every candidate whether the API answers
+  ansible.builtin.command: k3s kubectl get --raw /readyz --request-timeout=10s
+  delegate_to: "{{ item }}"
+  loop: "{{ common_upgrade_ctl_candidates }}"
+  register: common_upgrade_probe
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  ignore_unreachable: true
+
+- name: Use the first host that answered
+  ansible.builtin.set_fact:
+    common_upgrade_ctl: >-
+      {{ common_upgrade_probe.results
+         | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 0)
+         | map(attribute='item') | first | default('') }}
+
+- name: Stop when no control-plane host answers
+  ansible.builtin.fail:
+    msg: >-
+      No control-plane host answered /readyz (asked: {{ common_upgrade_ctl_candidates | join(', ') if common_upgrade_ctl_candidates else 'none, the inventory has no masters group' }}).
+      The cluster is not in a state to upgrade a node.
+  when: common_upgrade_ctl == ''
