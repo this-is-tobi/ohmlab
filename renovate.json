@@ -43,10 +43,11 @@
       ]
     },
     {
-      "description": "kubectl (cli/Dockerfile, the system-upgrade Job image) tracks the cluster's k3s minor \u2014 only patch bumps automatically, minors are bumped by hand together with the k3s version",
+      "description": "kubectl (cli/Dockerfile, the system-upgrade Job image, the crowdsec registration jobs) tracks the cluster's k3s minor \u2014 only patch bumps automatically, minors are bumped by hand together with the k3s version",
       "matchDepNames": [
         "kubernetes/kubernetes",
-        "docker.io/rancher/kubectl"
+        "docker.io/rancher/kubectl",
+        "alpine/kubectl"
       ],
       "matchUpdateTypes": [
         "major",
@@ -77,7 +78,7 @@
       "prBodyNotes": [
         "#### Kubernetes minor checklist",
         "- [ ] every chart deployed on the cluster supports the new Kubernetes minor",
-        "- [ ] bump by hand `KUBECTL_VERSION` in `cli/Dockerfile` and `controller.job.kubectlImage` in `argo-cd/apps/system-upgrade/values.yaml` to the same minor"
+        "- [ ] bump by hand `KUBECTL_VERSION` in `cli/Dockerfile`, `controller.job.kubectlImage` in `argo-cd/apps/system-upgrade/values.yaml` and `crowdsec.image.kubectl.tag` in `argo-cd/apps/crowdsec/values.yaml` to the same minor"
       ]
     },
     {
@@ -374,6 +375,17 @@
         "moduleName: github\\.com/(?<depName>\\S+)\\s*\\n\\s+version: (?<currentValue>v[0-9][0-9.]*)"
       ],
       "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "kubectl image of the crowdsec chart's registration jobs: the helm-values manager does not read an image nested one level under `image`",
+      "managerFilePatterns": [
+        "/^argo-cd/apps/crowdsec/values\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "kubectl:\\s*\\n\\s+repository: (?<depName>\\S+)\\s*\\n\\s+tag: (?<currentValue>[0-9][0-9.]*)"
+      ],
+      "datasourceTemplate": "docker"
     },
     {
       "customType": "regex",

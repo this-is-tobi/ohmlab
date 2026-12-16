@@ -1,6 +1,17 @@
 crowdsec:
   container_runtime: containerd
 
+  # The engine image, pinned so it follows the engine's releases: the chart's
+  # appVersion lags them. The registration jobs' kubectl and the init
+  # containers below are pinned too: the chart defaults to `latest` and to a
+  # busybox from 2018.
+  image:
+    repository: crowdsecurity/crowdsec
+    tag: v1.8.3
+    kubectl:
+      repository: alpine/kubectl
+      tag: 1.36.4
+
   # -- LAPI: central decision engine
   lapi:
     replicas: 1
@@ -81,6 +92,10 @@ crowdsec:
   # One pod instead of one per node.
   agent:
     isDeployment: true
+    wait_for_lapi:
+      image:
+        repository: busybox
+        tag: 1.38.0
     # Every acquisition reads from Loki, so the chart's default hostPath
     # /var/log mount has no reader left — and is exactly the node
     # colocation dependency the Deployment was meant to shed.
@@ -145,6 +160,10 @@ crowdsec:
   # -- AppSec WAF: inspects the HTTP requests an ingress controller's CrowdSec bouncer forwards to it
   appsec:
     enabled: false
+    wait_for_lapi:
+      image:
+        repository: busybox
+        tag: 1.38.0
     acquisitions:
     - source: appsec
       listen_addr: "0.0.0.0:7422"
