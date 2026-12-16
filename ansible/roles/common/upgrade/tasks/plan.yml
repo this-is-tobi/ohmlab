@@ -10,7 +10,8 @@
   changed_when: false
   check_mode: false
 
-- name: Simulate the upgrade
+# The apt module reports no package count in check mode; the simulation does.
+- name: Simulate the upgrade  # noqa command-instead-of-module
   ansible.builtin.command: apt-get -s -o DPkg::Lock::Timeout={{ common_upgrade_apt_lock_timeout }} dist-upgrade
   environment:
     DEBIAN_FRONTEND: noninteractive

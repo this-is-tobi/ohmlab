@@ -16,13 +16,17 @@
   changed_when: false
   check_mode: false
 
+- name: Remember which CRDs exist
+  ansible.builtin.set_fact:
+    common_upgrade_crd_names: "{{ common_upgrade_raw_crds.stdout_lines | map('regex_replace', '^[^/]*/', '') | list }}"
+
 - name: Read the node upgrade plans
   ansible.builtin.command: k3s kubectl get plans.upgrade.cattle.io -A -o json --request-timeout=30s
   delegate_to: "{{ common_upgrade_ctl }}"
   register: common_upgrade_raw_plans
   changed_when: false
   check_mode: false
-  when: "'plans.upgrade.cattle.io' in common_upgrade_raw_crds.stdout_lines | map('regex_replace', '^[^/]*/', '')"
+  when: "'plans.upgrade.cattle.io' in common_upgrade_crd_names"
 
 - name: Read the storage volumes
   ansible.builtin.command: k3s kubectl get volumes.longhorn.io -A -o json --request-timeout=30s
@@ -30,7 +34,7 @@
   register: common_upgrade_raw_volumes
   changed_when: false
   check_mode: false
-  when: "'volumes.longhorn.io' in common_upgrade_raw_crds.stdout_lines | map('regex_replace', '^[^/]*/', '')"
+  when: "'volumes.longhorn.io' in common_upgrade_crd_names"
 
 - name: Read the database clusters
   ansible.builtin.command: k3s kubectl get clusters.postgresql.cnpg.io -A -o json --request-timeout=30s
@@ -38,13 +42,22 @@
   register: common_upgrade_raw_pg
   changed_when: false
   check_mode: false
-  when: "'clusters.postgresql.cnpg.io' in common_upgrade_raw_crds.stdout_lines | map('regex_replace', '^[^/]*/', '')"
+  when: "'clusters.postgresql.cnpg.io' in common_upgrade_crd_names"
+
+- name: Read the database pods
+  ansible.builtin.command: k3s kubectl get pods -A -l cnpg.io/cluster -o json --request-timeout=30s
+  delegate_to: "{{ common_upgrade_ctl }}"
+  register: common_upgrade_raw_pods
+  changed_when: false
+  check_mode: false
+  when: "'clusters.postgresql.cnpg.io' in common_upgrade_crd_names"
 
 - name: Collect the cluster state
   ansible.builtin.set_fact:
     common_upgrade_state:
       nodes: "{{ (common_upgrade_raw_nodes.stdout | from_json)['items'] }}"
-      crds: "{{ common_upgrade_raw_crds.stdout_lines | map('regex_replace', '^[^/]*/', '') | list }}"
+      crds: "{{ common_upgrade_crd_names }}"
       plans: "{{ ((common_upgrade_raw_plans.stdout | default('{\"items\": []}')) | from_json)['items'] }}"
       volumes: "{{ ((common_upgrade_raw_volumes.stdout | default('{\"items\": []}')) | from_json)['items'] }}"
       pg_clusters: "{{ ((common_upgrade_raw_pg.stdout | default('{\"items\": []}')) | from_json)['items'] }}"
+      pods: "{{ ((common_upgrade_raw_pods.stdout | default('{\"items\": []}')) | from_json)['items'] }}"
