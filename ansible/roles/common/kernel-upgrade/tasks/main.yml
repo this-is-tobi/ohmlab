@@ -75,6 +75,10 @@
       ansible.builtin.debug:
         msg: Debian kernel was running but config.txt not updated — fixed. Next power cycle is safe.
 
+- name: Keep the memory cgroup on an already converted host
+  ansible.builtin.include_tasks: dtb.yml
+  when: common_kup_is_debian | bool
+
 # ============================================================
 # Phase 1 — Install kernel, build initramfs, prepare boot files
 # ============================================================
@@ -164,31 +168,6 @@
         remote_src: true
         mode: "0755"
 
-    # --- 1e. Patch device tree to remove cgroup_disable=memory ---
-    # The RPi4 DTB ships with cgroup_disable=memory in bootargs which
-    # disables the memory cgroup controller. The Debian kernel (with
-    # CONFIG_MEMCG_V1 disabled) has no cgroup_enable= override, so
-    # we must remove it from the DTB directly.
-
-    - name: Check if DTB has cgroup_disable=memory
-      ansible.builtin.shell:
-        cmd: >
-          dtc -I dtb -O dts /boot/firmware/bcm2711-rpi-4-b.dtb 2>/dev/null
-          | grep -c 'cgroup_disable=memory' || true
-      register: common_kup_dtb_cgroup
-      changed_when: false
-
-    - name: Patch DTB to remove cgroup_disable=memory
-      ansible.builtin.shell:
-        cmd: |
-          set -euo pipefail
-          cp /boot/firmware/bcm2711-rpi-4-b.dtb /boot/firmware/bcm2711-rpi-4-b.dtb.bak
-          dtc -I dtb -O dts /boot/firmware/bcm2711-rpi-4-b.dtb -o /tmp/rpi4.dts 2>/dev/null
-          sed -i 's/cgroup_disable=memory //' /tmp/rpi4.dts
-          dtc -I dts -O dtb /tmp/rpi4.dts -o /boot/firmware/bcm2711-rpi-4-b.dtb 2>/dev/null
-          rm -f /tmp/rpi4.dts
-      when: (common_kup_dtb_cgroup.stdout | int) > 0
-
     # --- 1d. Generate tryboot.txt ---
     # Built from current config.txt with kernel/initramfs overridden.
     # Keeps all existing settings (overlays, dtparams, boost, etc.) intact.
@@ -214,6 +193,11 @@
           rm -f /tmp/tryboot-base.txt
       args:
         creates: "/boot/firmware/{{ common_kernel_upgrade_tryboot_config }}"
+
+    # --- 1e. Keep the memory cgroup ---
+    # After tryboot.txt exists: it is what says this host is moving to the Debian kernel.
+    - name: Keep the memory cgroup in the device tree
+      ansible.builtin.include_tasks: dtb.yml
 
     # ============================================================
     # Phase 2 — Tryboot reboot

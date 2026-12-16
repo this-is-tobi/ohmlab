@@ -1,4 +1,10 @@
 ---
+# Before apt: the upgrade may rewrite the device tree of a Raspberry Pi.
+- name: Keep the memory cgroup on a Debian kernel Raspberry Pi
+  ansible.builtin.include_role:
+    name: common/kernel-upgrade
+    tasks_from: dtb
+
 # apt runs as an async job polled over short ssh calls: a dist-upgrade on a slow
 # disk outlives any single connection, and the kernel packages alone can take
 # minutes. Config files the admin edited are kept.

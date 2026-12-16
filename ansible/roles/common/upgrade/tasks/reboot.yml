@@ -1,4 +1,11 @@
 ---
+- name: Refuse to reboot into a kernel without the memory cgroup
+  ansible.builtin.command:
+    cmd: /usr/local/sbin/ohmlab-dtb --check
+    removes: /usr/local/sbin/ohmlab-dtb
+  changed_when: false
+  when: common_upgrade_reboot_pending | default(false) | bool
+
 - name: Reboot when the system asks for it
   ansible.builtin.reboot:
     msg: Rebooting to apply system updates

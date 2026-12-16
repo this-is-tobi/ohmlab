@@ -1,0 +1,58 @@
+---
+# Keeps the memory cgroup of a host that boots the Debian kernel on a Raspberry Pi,
+# whatever later rewrites its device tree. Does nothing on any other host.
+- name: Check whether this host boots the Debian kernel
+  ansible.builtin.command:
+    cmd: grep -qs '^kernel={{ common_kernel_upgrade_image_name }}' /boot/firmware/config.txt /boot/firmware/tryboot.txt
+  register: common_kup_dtb_debian
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Keep the memory cgroup in the device tree
+  when: common_kup_dtb_debian.rc == 0
+  block:
+    - name: Install the device tree tools
+      ansible.builtin.apt:
+        name: device-tree-compiler
+        state: present
+        lock_timeout: 600
+
+    - name: Install the device tree fix
+      ansible.builtin.template:
+        src: ohmlab-dtb.sh.j2
+        dest: /usr/local/sbin/ohmlab-dtb
+        mode: "0755"
+
+    - name: Create the hook directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - /etc/kernel/postinst.d
+        - /etc/initramfs/post-update.d
+
+    # Named to run after the firmware hook that copies the stock device trees.
+    - name: Run the fix after kernel and initramfs updates
+      ansible.builtin.file:
+        src: /usr/local/sbin/ohmlab-dtb
+        dest: "{{ item }}/zz-ohmlab-dtb"
+        state: link
+      loop:
+        - /etc/kernel/postinst.d
+        - /etc/initramfs/post-update.d
+
+    # A firmware package can copy device trees without going through either hook.
+    - name: Run the fix after every apt run
+      ansible.builtin.copy:
+        content: |
+          DPkg::Post-Invoke { "if [ -x /usr/local/sbin/ohmlab-dtb ]; then /usr/local/sbin/ohmlab-dtb; fi"; };
+        dest: /etc/apt/apt.conf.d/99ohmlab-dtb
+        mode: "0644"
+
+    - name: Fix the device tree now
+      ansible.builtin.command:
+        cmd: /usr/local/sbin/ohmlab-dtb
+      register: common_kup_dtb_fix
+      changed_when: common_kup_dtb_fix.stdout | length > 0
