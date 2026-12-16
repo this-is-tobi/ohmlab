@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.26.2](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.26.1...catalog-v0.26.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **crowdsec:** pin the engine and its side images ([8b1f003](https://github.com/this-is-tobi/ohmlab/commit/8b1f0030188781c7135bd838c178e12abe332558))
+* **deps:** update helm release argo-cd to v10.20.12 ([1114295](https://github.com/this-is-tobi/ohmlab/commit/11142951e3e1ff56ff19adce5b19cf2fd07bfef6))
+* **deps:** update helm release coder to v2.40.2 ([d7a6f89](https://github.com/this-is-tobi/ohmlab/commit/d7a6f89e6e642315f2dae9595bc904d1af7db19f))
+* **deps:** update kube-prometheus-stack docker tag to v96.3.0 ([7fee22e](https://github.com/this-is-tobi/ohmlab/commit/7fee22e6b0ea92714eb1743f0182a42ce8e7d382))
+* **traefik:** update the crowdsec bouncer plugin to v1.8.4 ([5e69e6d](https://github.com/this-is-tobi/ohmlab/commit/5e69e6d2e14d04c9460972c85ec8949bc71698bb))
+
 ## [0.26.1](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.26.0...catalog-v0.26.1) (2026-12-15)
 
 
