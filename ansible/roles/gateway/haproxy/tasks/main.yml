@@ -35,6 +35,16 @@
     group: root
     mode: "0640"
 
+# A version bump leaves haproxy.cfg unchanged, so the template above checks
+# nothing: check the config with the new image before it replaces the container.
+- name: Check the config with the image about to run
+  ansible.builtin.command: >-
+    docker run --rm --user root
+    -v /services/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    docker.io/haproxy:{{ haproxy.version }}
+    haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
+  changed_when: false
+
 - name: Launch haproxy
   community.docker.docker_compose_v2:
     state: present
