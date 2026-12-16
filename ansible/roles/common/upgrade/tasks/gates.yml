@@ -16,7 +16,7 @@
       {%- endfor -%}
       {{ ns.out }}
 
-- name: Gate nodes — every other node is Ready and schedulable
+- name: Gate nodes — every other node is Ready and schedulable, a node this role cordoned may stay so
   ansible.builtin.set_fact:
     common_upgrade_gate_nodes: >-
       {%- set ns = namespace(out=[]) -%}
@@ -28,12 +28,16 @@
       {%- endif -%}
       {%- for node in common_upgrade_state.nodes -%}
       {%- set name = node.metadata.name -%}
-      {%- if name != common_upgrade_node_name
-            and name not in common_upgrade_ignore_nodes
-            and common_upgrade_annotation not in (node.metadata.annotations | default({})) -%}
+      {%- set cordoned = node.spec.unschedulable | default(false) -%}
+      {%- set marked = common_upgrade_annotation in (node.metadata.annotations | default({})) -%}
+      {%- if name == common_upgrade_node_name -%}
+      {%- if cordoned and not marked -%}
+      {%- set ns.out = ns.out + [name ~ ' (the node being upgraded) is cordoned, not by this role: uncordon it, or list it in common_upgrade_ignore_nodes to leave it alone'] -%}
+      {%- endif -%}
+      {%- elif name not in common_upgrade_ignore_nodes -%}
       {%- if name not in common_upgrade_gate_ready -%}
       {%- set ns.out = ns.out + [name ~ ' is not Ready'] -%}
-      {%- elif node.spec.unschedulable | default(false) -%}
+      {%- elif cordoned and not marked -%}
       {%- set ns.out = ns.out + [name ~ ' is cordoned (not by this role)'] -%}
       {%- endif -%}
       {%- endif -%}

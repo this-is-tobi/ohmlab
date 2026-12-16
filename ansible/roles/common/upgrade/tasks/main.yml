@@ -8,6 +8,15 @@
   ansible.builtin.meta: end_host
   when: ansible_pkg_mgr | default('') != 'apt'
 
+- name: Leave the hosts listed in common_upgrade_ignore_nodes alone
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} is listed in common_upgrade_ignore_nodes, it is not upgraded"
+  when: inventory_hostname in common_upgrade_ignore_nodes or common_upgrade_node_name in common_upgrade_ignore_nodes
+
+- name: End the play for the hosts listed in common_upgrade_ignore_nodes
+  ansible.builtin.meta: end_host
+  when: inventory_hostname in common_upgrade_ignore_nodes or common_upgrade_node_name in common_upgrade_ignore_nodes
+
 - name: Upgrade a cluster node
   ansible.builtin.include_tasks: node.yml
   when: inventory_hostname in groups['k3s'] | default([])

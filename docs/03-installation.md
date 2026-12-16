@@ -384,7 +384,7 @@ ohmlab provision upgrade-os
 3. [CloudNativePG](https://cloudnative-pg.io) primaries running on the node are handed to an up-to-date replica with the operator's built-in switchover. A primary with no ready replica elsewhere stops the run.
 4. The node is cordoned, marked with the annotation `ohmlab.fr/os-upgrade-cordon`, and drained **through eviction**: PodDisruptionBudgets are honored, pods with no controller are never deleted unless `common_upgrade_drain_force` is set.
 5. The packages are upgraded (`apt dist-upgrade`, existing configuration files kept) and the node is rebooted when the system asks for it.
-6. The run waits for the node to be Ready, its DaemonSet pods, the workloads that were fully available before the drain, the Longhorn volumes and the CloudNativePG clusters to be healthy again, then uncordons the node and removes the annotation. If anything does not come back within `common_upgrade_recovery_timeout`, the run stops and the node stays cordoned.
+6. The run waits for the node to be Ready and its DaemonSet pods to be Ready, then uncordons it and removes the annotation, then waits for the workloads that were fully available before the drain, the Longhorn volumes and the CloudNativePG clusters to be healthy again before it starts the next node. Pods that can only run on that node (local volumes, one replica per node) and the storage replicas it hosts only recover once it is schedulable again, which is why the node is uncordoned first. If the node does not come back within `common_upgrade_node_ready_timeout` (or its DaemonSet pods within `common_upgrade_recovery_timeout`), the run stops and the node stays cordoned. If the cluster does not recover within `common_upgrade_recovery_timeout`, the run stops with the node schedulable again.
 
 **Hosts outside the cluster** (a gateway, for instance) are upgraded and rebooted too. The services they carry are unavailable while they reboot: the play waits for the system to be running and for the containers that ran before to run again, and it checks the cluster health first when it can reach one. Plan that outage.
 
@@ -392,7 +392,7 @@ ohmlab provision upgrade-os
 
 | Gate                 | Passes when                                                                                                                                                       |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nodes`              | Every other node is Ready and schedulable, and the node being upgraded is Ready.                                                                                  |
+| `nodes`              | Every other node is Ready and schedulable (a node this play cordoned may stay so), and the node being upgraded is Ready and not cordoned by someone else.        |
 | `quorum`             | With three or more control-plane (etcd) nodes, a majority stays Ready without the node being upgraded. With one or two, a warning says the API goes away briefly. |
 | `upgrade-controller` | No [system-upgrade-controller](https://github.com/rancher/system-upgrade-controller) plan is running (a K3s version upgrade in flight).                           |
 | `storage`            | Every attached Longhorn volume is healthy. Skipped when Longhorn is not installed.                                                                                |
@@ -400,9 +400,9 @@ ohmlab provision upgrade-os
 
 **Warnings** do not stop the run: workloads with a single replica on the node (they go down during the drain), PodDisruptionBudgets that allow no disruption (the drain waits on them until `common_upgrade_drain_timeout`; Longhorn's instance-manager budgets always show up on a storage node, and what happens to them on a cordon depends on Longhorn's `node-drain-policy` setting), workloads that are already down before the run.
 
-**Dry run.** `--check` upgrades nothing and drains nothing. It refreshes the apt index, then prints for each host the number of packages, whether a reboot is pending and the warnings. A gate that would stop a real run is reported and the dry run ends non-zero.
+**Dry run.** `--check` upgrades nothing and drains nothing. It refreshes the apt index, then prints for each host the number of packages, whether a reboot is pending and the warnings. It also names the database primaries that would be switched over. A gate that would stop a real run, or a database primary with no ready replica to take over, is reported and the dry run ends non-zero.
 
-**Resume.** A failed run leaves its node cordoned and annotated. Fix the cause and run the same command again: the annotated node is tolerated by the gates and picked up where it stopped. A node cordoned by someone else stops the run; list a node held on purpose in `common_upgrade_ignore_nodes`.
+**Resume.** A failed run leaves its node cordoned and annotated. Fix the cause and run the same command again: the annotated node is tolerated by the gates and picked up where it stopped. A node cordoned by someone else stops the run, whether it is another node or the one being upgraded; list a node held on purpose in `common_upgrade_ignore_nodes` and the play neither upgrades it nor counts it as unhealthy. A node that is powered off cannot be reached at all: leave it out with `--limit '!<node>'` as well.
 
 Variables go through the playbook arguments, for example:
 
@@ -421,7 +421,7 @@ ohmlab provision upgrade-os -- --limit worker-1 -e '{"common_upgrade_skip_gates"
 | `common_upgrade_poll_delay`           | `15`                            | Pause between two polls of the cluster.                                                   |
 | `common_upgrade_force_reboot`         | `false`                         | Reboot even when the system does not ask for it.                                          |
 | `common_upgrade_drain_force`          | `false`                         | Let the drain delete pods that no controller owns (they are lost for good).               |
-| `common_upgrade_ignore_nodes`         | `[]`                            | Nodes the run leaves alone, not upgraded and not counted as unhealthy.                    |
+| `common_upgrade_ignore_nodes`         | `[]`                            | Nodes the run leaves alone: not upgraded, not counted as unhealthy.                       |
 | `common_upgrade_skip_gates`           | `[]`                            | Health gates to skip: `nodes`, `quorum`, `upgrade-controller`, `storage`, `databases`.    |
 | `common_upgrade_node_name`            | the inventory name              | The node's name in the cluster, when it differs from its inventory name.                  |
 | `common_upgrade_annotation`           | `ohmlab.fr/os-upgrade-cordon`   | The node annotation that marks a node this play cordoned.                                 |
