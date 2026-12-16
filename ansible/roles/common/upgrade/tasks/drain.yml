@@ -1,7 +1,7 @@
 ---
 # Cordons and drains through eviction, so PodDisruptionBudgets and volume
-# replicas get their say. The node keeps the annotation until uncordon.yml: a
-# run that fails here can be started again, and the gates know this node is ours.
+# replicas get their say. The node keeps the annotation until unmark.yml: a
+# run that fails in between can be started again, and the gates know this node is ours.
 - name: Mark the node as cordoned by this run
   ansible.builtin.command: >-
     k3s kubectl annotate node {{ common_upgrade_node_name }}
