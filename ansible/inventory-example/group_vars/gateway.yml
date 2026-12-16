@@ -40,6 +40,7 @@ haproxy:
   #     # connRate: 30            # new connections per 10 s per source address
 pihole:
   enabled: false
+  # renovate: datasource=docker depName=pihole/pihole
   version: 2026.04.1
   domain: pihole.{{ localRootDomain }}
   password: "{{ vault_pihole_password }}"
@@ -63,6 +64,7 @@ wireguard:
   allowedIps: "0.0.0.0/0, ::/0"
 crowdsec:
   enabled: false
+  # renovate: datasource=docker depName=crowdsecurity/crowdsec versioning=semver
   version: v1.7.7
   gid: "1000"
   # console_key: "{{ vault_crowdsec_console_key | default('') }}"
