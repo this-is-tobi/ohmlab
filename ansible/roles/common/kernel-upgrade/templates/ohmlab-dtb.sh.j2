@@ -1,0 +1,25 @@
+#!/bin/sh
+# Raspberry Pi device trees carry cgroup_disable=memory. The Debian kernel has no
+# cgroup_enable= to undo it, so k3s does not start. Package upgrades copy stock
+# device trees back: this runs after each of them.
+#
+# Usage: ohmlab-dtb [--check]
+set -eu
+
+boot=/boot/firmware
+grep -qs '^kernel={{ common_kernel_upgrade_image_name }}' "$boot/config.txt" "$boot/tryboot.txt" || exit 0
+
+status=0
+for dtb in "$boot"/bcm27*.dtb; do
+  [ -f "$dtb" ] || continue
+  args=$(fdtget -t s "$dtb" /chosen bootargs 2>/dev/null) || continue
+  case " $args " in *" cgroup_disable=memory "*) ;; *) continue ;; esac
+  if [ "${1:-}" = "--check" ]; then
+    echo "$dtb disables the memory cgroup: k3s would not start after a reboot" >&2
+    status=1
+    continue
+  fi
+  fdtput -t s "$dtb" /chosen bootargs "$(printf '%s' "$args" | sed 's/ *cgroup_disable=memory//')"
+  echo "removed cgroup_disable=memory from $dtb"
+done
+exit $status
