@@ -1,0 +1,10 @@
+---
+- name: Make the node schedulable again
+  ansible.builtin.command: k3s kubectl uncordon {{ common_upgrade_node_name }}
+  delegate_to: "{{ common_upgrade_ctl }}"
+  changed_when: true
+
+- name: Remove the marker of this run
+  ansible.builtin.command: k3s kubectl annotate node {{ common_upgrade_node_name }} {{ common_upgrade_annotation }}-
+  delegate_to: "{{ common_upgrade_ctl }}"
+  changed_when: true

@@ -3,8 +3,8 @@
   ansible.builtin.set_fact:
     common_upgrade_report: >-
       {{ inventory_hostname }}: {{ common_upgrade_packages | default(0) }} package(s),
-      reboot {{ 'pending' if common_upgrade_reboot_pending | default(false) | bool else 'not needed' }}
-      {%- if common_upgrade_warnings | default([]) %}, warnings: {{ common_upgrade_warnings | join('; ') }}{% endif %}
+      reboot {{ 'pending' if common_upgrade_reboot_pending | default(false) | bool else 'not needed' }}{{
+      ', warnings: ' ~ (common_upgrade_warnings | join('; ')) if common_upgrade_warnings | default([]) else '' }}
 
 - name: Report
   ansible.builtin.debug:

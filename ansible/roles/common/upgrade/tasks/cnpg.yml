@@ -1,0 +1,97 @@
+---
+# Moves every database primary off this node with the operator's own switchover
+# (the CNPG plugin's `promote`): drain would otherwise be refused by the primary's
+# PodDisruptionBudget, or end in a failover. Nothing happens without the CRD.
+- name: Plan the primary switchovers
+  ansible.builtin.set_fact:
+    common_upgrade_cnpg_plan: >-
+      {%- set plan = namespace(moves=[], stuck=[]) -%}
+      {%- if 'clusters.postgresql.cnpg.io' in common_upgrade_state.crds -%}
+      {%- for cluster in common_upgrade_state.pg_clusters -%}
+      {%- set found = namespace(primary='', replicas=[]) -%}
+      {%- for pod in common_upgrade_state.pods | default([]) -%}
+      {%- set labels = pod.metadata.labels | default({}) -%}
+      {%- if pod.metadata.namespace == cluster.metadata.namespace and labels['cnpg.io/cluster'] | default('') == cluster.metadata.name -%}
+      {%- set role = labels['cnpg.io/instanceRole'] | default(labels['role'] | default('')) -%}
+      {%- set ready = namespace(value=false) -%}
+      {%- for cond in pod.status.conditions | default([]) -%}
+      {%- if cond.type == 'Ready' and cond.status == 'True' -%}{%- set ready.value = true -%}{%- endif -%}
+      {%- endfor -%}
+      {%- if role == 'primary' -%}
+      {%- if pod.spec.nodeName == common_upgrade_node_name -%}{%- set found.primary = pod.metadata.name -%}{%- endif -%}
+      {%- elif ready.value and pod.spec.nodeName != common_upgrade_node_name -%}
+      {%- set found.replicas = found.replicas + [pod.metadata.name] -%}
+      {%- endif -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- if found.primary -%}
+      {%- if found.replicas -%}
+      {%- set plan.moves = plan.moves + [{'namespace': cluster.metadata.namespace, 'cluster': cluster.metadata.name, 'from': found.primary, 'to': found.replicas | sort | first}] -%}
+      {%- else -%}
+      {%- set plan.stuck = plan.stuck + [cluster.metadata.namespace ~ '/' ~ cluster.metadata.name ~ ' (primary ' ~ found.primary ~ ')'] -%}
+      {%- endif -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endif -%}
+      {{ {'moves': plan.moves, 'stuck': plan.stuck} }}
+
+- name: Stop when a primary has no ready replica to move to
+  ansible.builtin.fail:
+    msg: >-
+      Database {{ common_upgrade_cnpg_plan.stuck | join(', ') }} has its primary on {{ common_upgrade_node_name }}
+      and no Ready replica on another node to switch to. Draining would take the database down:
+      fix the database, or accept that with common_upgrade_skip_gates: [databases].
+  when:
+    - common_upgrade_cnpg_plan.stuck | length > 0
+    - "'databases' not in common_upgrade_skip_gates"
+
+- name: Warn about the databases that go down with this node
+  ansible.builtin.set_fact:
+    common_upgrade_warnings: "{{ (common_upgrade_warnings | default([])) + ['no replica to take over: ' ~ (common_upgrade_cnpg_plan.stuck | join(', '))] }}"
+  when:
+    - common_upgrade_cnpg_plan.stuck | length > 0
+    - "'databases' in common_upgrade_skip_gates"
+
+- name: Hand each primary over to its replica
+  ansible.builtin.command: >-
+    k3s kubectl patch clusters.postgresql.cnpg.io {{ item.cluster }} -n {{ item.namespace }}
+    --subresource=status --type=merge -p '{{ patch | to_json }}'
+  vars:
+    patch:
+      status:
+        targetPrimary: "{{ item.to }}"
+        targetPrimaryTimestamp: "{{ now(utc=true).strftime('%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        phase: Switchover in progress
+        phaseReason: "Switching over to {{ item.to }}"
+  delegate_to: "{{ common_upgrade_ctl }}"
+  loop: "{{ common_upgrade_cnpg_plan.moves }}"
+  loop_control:
+    label: "{{ item.namespace }}/{{ item.cluster }}: {{ item.from }} -> {{ item.to }}"
+  changed_when: true
+
+- name: Wait until the replica is the primary and the database is whole again
+  ansible.builtin.command: k3s kubectl get clusters.postgresql.cnpg.io {{ item.cluster }} -n {{ item.namespace }} -o json --request-timeout=30s
+  delegate_to: "{{ common_upgrade_ctl }}"
+  register: common_upgrade_cnpg_wait
+  until:
+    - (common_upgrade_cnpg_wait.stdout | from_json).status.currentPrimary | default('') == item.to
+    - (common_upgrade_cnpg_wait.stdout | from_json).status.readyInstances | default(0) == (common_upgrade_cnpg_wait.stdout | from_json).status.instances | default(-1)
+  retries: "{{ (common_upgrade_drain_timeout | int // common_upgrade_poll_delay | int) + 1 }}"
+  delay: "{{ common_upgrade_poll_delay }}"
+  loop: "{{ common_upgrade_cnpg_plan.moves }}"
+  loop_control:
+    label: "{{ item.namespace }}/{{ item.cluster }}: {{ item.from }} -> {{ item.to }}"
+  changed_when: false
+  check_mode: false
+  ignore_errors: true
+
+- name: Stop when a switchover did not complete
+  ansible.builtin.fail:
+    msg: >-
+      Database {{ failed | map(attribute='item') | map(attribute='cluster') | join(', ') }} did not complete its switchover
+      within {{ common_upgrade_drain_timeout }}s ({{ failed | map(attribute='item') | map(attribute='namespace') | join(', ') }}):
+      the primary did not move to the chosen replica or the instances are not all ready again.
+      Check the database before upgrading this node.
+  vars:
+    failed: "{{ common_upgrade_cnpg_wait.results | default([]) | selectattr('failed', 'defined') | selectattr('failed') | list }}"
+  when: common_upgrade_cnpg_wait.results | default([]) | selectattr('failed', 'defined') | selectattr('failed') | list | length > 0
