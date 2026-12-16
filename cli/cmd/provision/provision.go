@@ -78,9 +78,13 @@ func init() {
 			`Run the playbook's k3s-destroy plays on every node of the inventory: k3s,
 its data and /var/lib/rancher are removed. It asks for the word yes (--yes
 answers it).`),
-		shortcut("upgrade-os", provision.UpgradeOSTag, "Upgrade the packages of every host, one at a time",
-			`Run the playbook's os-upgrade play: the packages of every host of the
-inventory are upgraded, one host at a time, rebooting those that need it.`),
+		shortcut("upgrade-os", provision.UpgradeOSTag, "Upgrade the packages of every host, one at a time, keeping the cluster healthy",
+			`Run the playbook's os-upgrade play: workers, then control-plane nodes, then
+the other hosts are upgraded one at a time, rebooting those that need it. Each
+cluster node is checked against the cluster's health gates, drained, upgraded,
+rebooted, and waited for before the next one starts. A failure stops the run
+and leaves the node cordoned: run it again to resume. Pass --check after -- for
+a dry run that changes nothing but the apt index.`),
 	)
 }
 

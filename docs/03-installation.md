@@ -362,11 +362,69 @@ It is possible to cleanly destroy the K3s cluster by running:
 
 ### OS upgrades
 
-Run an OS package upgrade on all managed hosts (gateway + K3s nodes), rebooting only if required:
+Upgrade the packages of every managed host (K3s nodes and hosts outside the cluster), one host at a time, rebooting only the hosts that need it. The cluster keeps serving while a node is out: each node is checked, drained, upgraded, rebooted and waited for before the next one starts.
 
 ```sh
+# Pre-flight: shows what would happen, changes nothing but the apt package index
+ohmlab provision upgrade-os --yes -- --check
+
+# The upgrade
+ohmlab provision upgrade-os
+
+# Same thing with the playbook runner
 ./run.sh -p ./ansible/install.yml -t os-upgrade
 ```
+
+**Order.** Workers, then control-plane nodes, then the hosts outside the cluster. Every play runs one host at a time and the first failure stops the whole run.
+
+**For each cluster node:**
+
+1. The cluster is read through a control-plane host that is not the node itself, and the health gates below are checked. A failing gate stops the run before anything is touched.
+2. A node with no package to upgrade and no reboot pending is left alone.
+3. [CloudNativePG](https://cloudnative-pg.io) primaries running on the node are handed to an up-to-date replica with the operator's built-in switchover. A primary with no ready replica elsewhere stops the run.
+4. The node is cordoned, marked with the annotation `ohmlab.fr/os-upgrade-cordon`, and drained **through eviction**: PodDisruptionBudgets are honored, pods with no controller are never deleted unless `common_upgrade_drain_force` is set.
+5. The packages are upgraded (`apt dist-upgrade`, existing configuration files kept) and the node is rebooted when the system asks for it.
+6. The run waits for the node to be Ready, its DaemonSet pods, the workloads that were fully available before the drain, the Longhorn volumes and the CloudNativePG clusters to be healthy again, then uncordons the node and removes the annotation. If anything does not come back within `common_upgrade_recovery_timeout`, the run stops and the node stays cordoned.
+
+**Hosts outside the cluster** (a gateway, for instance) are upgraded and rebooted too. The services they carry are unavailable while they reboot: the play waits for the system to be running and for the containers that ran before to run again, and it checks the cluster health first when it can reach one. Plan that outage.
+
+**Health gates.** Checked before each node; skip one by name with `common_upgrade_skip_gates`.
+
+| Gate                 | Passes when                                                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nodes`              | Every other node is Ready and schedulable, and the node being upgraded is Ready.                                                                                  |
+| `quorum`             | With three or more control-plane (etcd) nodes, a majority stays Ready without the node being upgraded. With one or two, a warning says the API goes away briefly. |
+| `upgrade-controller` | No [system-upgrade-controller](https://github.com/rancher/system-upgrade-controller) plan is running (a K3s version upgrade in flight).                           |
+| `storage`            | Every attached Longhorn volume is healthy. Skipped when Longhorn is not installed.                                                                                |
+| `databases`          | Every CloudNativePG cluster has all its instances ready. Skipped when CloudNativePG is not installed.                                                             |
+
+**Warnings** do not stop the run: workloads with a single replica on the node (they go down during the drain), PodDisruptionBudgets that allow no disruption (the drain waits on them until `common_upgrade_drain_timeout`; Longhorn's instance-manager budgets always show up on a storage node, and what happens to them on a cordon depends on Longhorn's `node-drain-policy` setting), workloads that are already down before the run.
+
+**Dry run.** `--check` upgrades nothing and drains nothing. It refreshes the apt index, then prints for each host the number of packages, whether a reboot is pending and the warnings. A gate that would stop a real run is reported and the dry run ends non-zero.
+
+**Resume.** A failed run leaves its node cordoned and annotated. Fix the cause and run the same command again: the annotated node is tolerated by the gates and picked up where it stopped. A node cordoned by someone else stops the run; list a node held on purpose in `common_upgrade_ignore_nodes`.
+
+Variables go through the playbook arguments, for example:
+
+```sh
+ohmlab provision upgrade-os -- --limit worker-1 -e '{"common_upgrade_skip_gates": ["databases"]}'
+```
+
+| Variable                              | Default                         | What it bounds                                                                            |
+| ------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------- |
+| `common_upgrade_apt_timeout`          | `3600`                          | Longest an apt run may take (kernel and firmware packages are slow on SD cards and USB).  |
+| `common_upgrade_apt_lock_timeout`     | `600`                           | How long to wait for another apt or dpkg process to release its lock.                     |
+| `common_upgrade_drain_timeout`        | `900`                           | Longest a drain may take (PodDisruptionBudgets, storage replicas rebuilding).             |
+| `common_upgrade_reboot_timeout`       | `900`                           | Longest a host may take to answer over ssh after a reboot.                                |
+| `common_upgrade_node_ready_timeout`   | `900`                           | Longest a rebooted node may take to report Ready.                                         |
+| `common_upgrade_recovery_timeout`     | `1800`                          | Longest to wait for workloads, volumes and databases before the run stops.                |
+| `common_upgrade_poll_delay`           | `15`                            | Pause between two polls of the cluster.                                                   |
+| `common_upgrade_force_reboot`         | `false`                         | Reboot even when the system does not ask for it.                                          |
+| `common_upgrade_drain_force`          | `false`                         | Let the drain delete pods that no controller owns (they are lost for good).               |
+| `common_upgrade_ignore_nodes`         | `[]`                            | Nodes the run leaves alone, not upgraded and not counted as unhealthy.                    |
+| `common_upgrade_skip_gates`           | `[]`                            | Health gates to skip: `nodes`, `quorum`, `upgrade-controller`, `storage`, `databases`.    |
+| `common_upgrade_node_name`            | the inventory name              | The node's name in the cluster, when it differs from its inventory name.                  |
+| `common_upgrade_annotation`           | `ohmlab.fr/os-upgrade-cordon`   | The node annotation that marks a node this play cordoned.                                 |
 
 ### Debian major version upgrade
 

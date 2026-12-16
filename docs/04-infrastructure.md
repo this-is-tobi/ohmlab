@@ -88,7 +88,7 @@ All Ansible roles live under `ansible/roles/` and follow a consistent structure 
 | common  | `hardening`      | Disable unnecessary services, kernel sysctl hardening, `/etc/hosts`.     |
 | common  | `resolv-conf`    | Manage the host `/etc/resolv.conf`, checked and reversible (optional).   |
 | common  | `docker`         | Install Docker CE from the official apt repository.                      |
-| common  | `upgrade`        | Dist-upgrade all packages, reboot if required.                           |
+| common  | `upgrade`        | Rolling OS upgrade: health gates, drain, reboot, recovery checks.        |
 | gateway | `haproxy`        | Deploy HAProxy via Docker Compose.                                       |
 | gateway | `pihole`         | Deploy PiHole via Docker Compose (optional).                             |
 | gateway | `wireguard`      | Deploy WireGuard-Easy via Docker Compose (optional).                     |
