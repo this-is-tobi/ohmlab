@@ -1,0 +1,15 @@
+---
+- name: Describe what happened on this host
+  ansible.builtin.set_fact:
+    common_upgrade_report: >-
+      {{ inventory_hostname }}: {{ common_upgrade_packages | default(0) }} package(s),
+      reboot {{ 'pending' if common_upgrade_reboot_pending | default(false) | bool else 'not needed' }}
+      {%- if common_upgrade_warnings | default([]) %}, warnings: {{ common_upgrade_warnings | join('; ') }}{% endif %}
+
+- name: Report
+  ansible.builtin.debug:
+    msg: "{{ common_upgrade_report }}"
+
+- name: Stop here in check mode, nothing is upgraded
+  ansible.builtin.meta: end_host
+  when: ansible_check_mode

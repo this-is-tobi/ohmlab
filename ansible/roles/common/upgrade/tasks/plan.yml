@@ -1,0 +1,36 @@
+---
+# Works out what upgrading this host would do. Changes nothing but the apt index,
+# also in check mode, so the plan is real.
+- name: Refresh the package index
+  ansible.builtin.apt:
+    update_cache: true
+    lock_timeout: "{{ common_upgrade_apt_lock_timeout }}"
+  async: "{{ common_upgrade_apt_timeout }}"
+  poll: "{{ common_upgrade_poll_delay }}"
+  changed_when: false
+  check_mode: false
+
+- name: Simulate the upgrade
+  ansible.builtin.command: apt-get -s -o DPkg::Lock::Timeout={{ common_upgrade_apt_lock_timeout }} dist-upgrade
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+    LC_ALL: C
+  register: common_upgrade_simulation
+  changed_when: false
+  check_mode: false
+
+- name: Look for a reboot the system already asks for
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: common_upgrade_reboot_file
+  check_mode: false
+
+- name: Count the packages and the pending reboot
+  ansible.builtin.set_fact:
+    common_upgrade_warnings: "{{ common_upgrade_warnings | default([]) }}"
+    common_upgrade_packages: "{{ common_upgrade_simulation.stdout_lines | select('match', '^Inst ') | list | length }}"
+    common_upgrade_reboot_pending: "{{ common_upgrade_reboot_file.stat.exists or (common_upgrade_force_reboot | bool) }}"
+
+- name: Decide whether there is anything to do
+  ansible.builtin.set_fact:
+    common_upgrade_nothing_to_do: "{{ common_upgrade_packages | int == 0 and not (common_upgrade_reboot_pending | bool) }}"

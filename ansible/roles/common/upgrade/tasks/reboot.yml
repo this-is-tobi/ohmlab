@@ -1,0 +1,6 @@
+---
+- name: Reboot when the system asks for it
+  ansible.builtin.reboot:
+    msg: Rebooting to apply system updates
+    reboot_timeout: "{{ common_upgrade_reboot_timeout }}"
+  when: common_upgrade_reboot_pending | default(false) | bool

@@ -1,0 +1,23 @@
+---
+# apt runs as an async job polled over short ssh calls: a dist-upgrade on a slow
+# disk outlives any single connection, and the kernel packages alone can take
+# minutes. Config files the admin edited are kept.
+- name: Upgrade all packages
+  ansible.builtin.apt:
+    upgrade: dist
+    lock_timeout: "{{ common_upgrade_apt_lock_timeout }}"
+    dpkg_options: force-confold,force-confdef
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+    NEEDRESTART_MODE: a
+  async: "{{ common_upgrade_apt_timeout }}"
+  poll: "{{ common_upgrade_poll_delay }}"
+
+- name: Look for a reboot the upgrade asks for
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: common_upgrade_reboot_file
+
+- name: Remember whether a reboot is needed
+  ansible.builtin.set_fact:
+    common_upgrade_reboot_pending: "{{ common_upgrade_reboot_file.stat.exists or (common_upgrade_force_reboot | bool) }}"
