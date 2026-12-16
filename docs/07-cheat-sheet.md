@@ -148,7 +148,7 @@ sudo mkdir /storage01
 sudo mount /dev/sda /storage01
 
 VAR_UUID=$(lsblk -n -o UUID /dev/sda)
-sudo su -c "echo 'UUID=$VAR_UUID  /storage01       ext4    defaults        0       2' >> /etc/fstab"
+sudo su -c "echo 'UUID=$VAR_UUID  /storage01  ext4  defaults,nofail,x-systemd.before=k3s.service  0  2' >> /etc/fstab"
 ```
 
 ## System

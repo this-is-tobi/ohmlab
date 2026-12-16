@@ -19,3 +19,22 @@
     - name: Stop, the node is not Ready
       ansible.builtin.fail:
         msg: "Node {{ common_upgrade_node_name }} was not Ready {{ common_upgrade_node_ready_timeout }}s after the reboot. It stays cordoned: look at it, then run again."
+
+# With nofail a node comes up without its data disk: say so, rather than wait on
+# volumes that cannot recover.
+- name: Look for the data disk
+  ansible.builtin.command: findmnt --mountpoint /storage01
+  register: common_upgrade_data_disk
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: additional_disk | default(false) | bool
+
+- name: Stop, the data disk is not mounted
+  ansible.builtin.fail:
+    msg: >-
+      {{ common_upgrade_node_name }} is back but /storage01 is not mounted. It stays cordoned: look at the disk
+      (journalctl -u storage01.mount), mount it, then run again.
+  when:
+    - additional_disk | default(false) | bool
+    - common_upgrade_data_disk.rc != 0
