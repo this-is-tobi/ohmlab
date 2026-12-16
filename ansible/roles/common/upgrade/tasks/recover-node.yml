@@ -1,0 +1,41 @@
+---
+# Waits until the node itself is back, one bounded wait at a time. The API may be
+# down while a single control-plane node reboots, so a failing answer is just "not
+# yet"; a host that cannot be reached at all is a failure.
+- name: Node
+  block:
+    - name: Wait for the node to be Ready
+      ansible.builtin.command: k3s kubectl get node {{ common_upgrade_node_name }} -o json --request-timeout=15s
+      delegate_to: "{{ common_upgrade_ctl }}"
+      register: common_upgrade_node_raw
+      until:
+        - common_upgrade_node_raw.rc | default(1) == 0
+        - (common_upgrade_node_raw.stdout | from_json).status.conditions | default([]) | selectattr('type', 'equalto', 'Ready') | selectattr('status', 'equalto', 'True') | list | length > 0
+      retries: "{{ (common_upgrade_node_ready_timeout | int // common_upgrade_poll_delay | int) + 1 }}"
+      delay: "{{ common_upgrade_poll_delay }}"
+      changed_when: false
+      check_mode: false
+  rescue:
+    - name: Stop, the node is not Ready
+      ansible.builtin.fail:
+        msg: "Node {{ common_upgrade_node_name }} was not Ready {{ common_upgrade_node_ready_timeout }}s after the reboot. It stays cordoned: look at it, then run again."
+
+- name: DaemonSet pods
+  block:
+    - name: Wait for the DaemonSet pods on the node
+      ansible.builtin.command: k3s kubectl get pods -A --field-selector spec.nodeName={{ common_upgrade_node_name }} -o json --request-timeout=30s
+      delegate_to: "{{ common_upgrade_ctl }}"
+      register: common_upgrade_node_pods_raw
+      until:
+        - common_upgrade_node_pods_raw.rc | default(1) == 0
+        - common_upgrade_daemonset_pods_pending | length == 0
+      retries: "{{ (common_upgrade_recovery_timeout | int // common_upgrade_poll_delay | int) + 1 }}"
+      delay: "{{ common_upgrade_poll_delay }}"
+      changed_when: false
+      check_mode: false
+  rescue:
+    - name: Stop, a DaemonSet pod is not Ready
+      ansible.builtin.fail:
+        msg: >-
+          DaemonSet pod(s) {{ common_upgrade_daemonset_pods_pending | default([]) | join(', ') }} on {{ common_upgrade_node_name }}
+          were not Ready {{ common_upgrade_recovery_timeout }}s after it came back. It stays cordoned.

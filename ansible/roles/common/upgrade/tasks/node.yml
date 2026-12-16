@@ -1,6 +1,8 @@
 ---
-# One cluster node, start to finish. Any failure stops the run and leaves the node
-# cordoned and marked, so a rerun picks it up where it stopped.
+# One cluster node, start to finish. Any failure stops the run. Until the node is
+# back and uncordoned it stays cordoned and marked, so a rerun picks it up where it
+# stopped; after that only the cluster-level waits are left, which a rerun repeats
+# on its own through the health gates.
 - name: Pick the control-plane host
   ansible.builtin.include_tasks: ctl.yml
 
@@ -36,6 +38,10 @@
 - name: Collect what a drain would interrupt
   ansible.builtin.include_tasks: warnings.yml
 
+- name: Plan the database switchovers
+  ansible.builtin.include_tasks: cnpg-plan.yml
+  when: not common_upgrade_nothing_to_do
+
 - name: Report, and stop here in check mode
   ansible.builtin.include_tasks: report.yml
   when: ansible_check_mode
@@ -52,11 +58,14 @@
     - name: Reboot
       ansible.builtin.include_tasks: reboot.yml
 
-- name: Wait for the cluster to recover
-  ansible.builtin.include_tasks: recover.yml
+- name: Wait for the node to come back
+  ansible.builtin.include_tasks: recover-node.yml
 
 - name: Put the node back
   ansible.builtin.include_tasks: uncordon.yml
+
+- name: Wait for the cluster to recover
+  ansible.builtin.include_tasks: recover-cluster.yml
 
 - name: Report
   ansible.builtin.include_tasks: report.yml
