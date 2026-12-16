@@ -82,9 +82,9 @@ answers it).`),
 			`Run the playbook's os-upgrade play: workers, then control-plane nodes, then
 the other hosts are upgraded one at a time, rebooting those that need it. Each
 cluster node is checked against the cluster's health gates, drained, upgraded,
-rebooted, and waited for before the next one starts. A failure stops the run
-and leaves the node cordoned: run it again to resume. Pass --check after -- for
-a dry run that changes nothing but the apt index.`),
+rebooted, and waited for before the next one starts. A failure stops the run:
+run it again to resume the node it stopped on. Pass --check after -- for a dry
+run that changes nothing but the apt index.`),
 	)
 }
 

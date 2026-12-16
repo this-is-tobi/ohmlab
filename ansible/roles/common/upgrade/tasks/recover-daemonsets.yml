@@ -1,0 +1,24 @@
+---
+# Waits for the node's own pods. The node is schedulable already: one of them may
+# need something that only it can run (the cluster DNS, pinned to it), and would
+# never be Ready while the node stays cordoned.
+- name: DaemonSet pods
+  block:
+    - name: Wait for the DaemonSet pods on the node
+      ansible.builtin.command: k3s kubectl get pods -A --field-selector spec.nodeName={{ common_upgrade_node_name }} -o json --request-timeout=30s
+      delegate_to: "{{ common_upgrade_ctl }}"
+      register: common_upgrade_node_pods_raw
+      until:
+        - common_upgrade_node_pods_raw.rc | default(1) == 0
+        - common_upgrade_daemonset_pods_pending | length == 0
+      retries: "{{ (common_upgrade_recovery_timeout | int // common_upgrade_poll_delay | int) + 1 }}"
+      delay: "{{ common_upgrade_poll_delay }}"
+      changed_when: false
+      check_mode: false
+  rescue:
+    - name: Stop, a DaemonSet pod is not Ready
+      ansible.builtin.fail:
+        msg: >-
+          DaemonSet pod(s) {{ common_upgrade_daemonset_pods_pending | default([]) | join(', ') }} on {{ common_upgrade_node_name }}
+          were not Ready {{ common_upgrade_recovery_timeout }}s after it came back.
+          The node is schedulable again: look at the pod, then run again.
