@@ -1,7 +1,8 @@
 ---
 gatewayIp: "{{ hostvars[groups['gateway'][0]]['ansible_host'] }}"
 haproxy:
-  version: alpine3.22
+  # renovate: datasource=docker depName=haproxy
+  version: 3.5.0-alpine
   # LAN CIDR allowed to reach the kube-apiserver (:6443) and the HAProxy
   # stats page. Defaults to the gateway's /24 when empty — set it explicitly
   # if your LAN uses a different mask.
@@ -50,7 +51,8 @@ wireguard:
   enabled: false
   # wg-easy v15 (config in its own DB, seeded from INIT_* on FIRST start —
   # later changes go through the UI or a fresh /services/wireguard/.wg-easy).
-  version: "15"
+  # renovate: datasource=docker depName=ghcr.io/wg-easy/wg-easy
+  version: "15.5.0"
   domain: "vpn.{{ rootDomain }}"
   # Admin UI account (min 12-char password; auto-generated when empty).
   adminUser: admin
