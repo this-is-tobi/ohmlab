@@ -363,6 +363,27 @@
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "Traefik plugins registered in the traefik app's values (the CrowdSec bouncer): Traefik fetches the plugin at start-up, so no chart or image carries its version",
+      "managerFilePatterns": [
+        "/^argo-cd/apps/traefik/values\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "moduleName: github\\.com/(?<depName>\\S+)\\s*\\n\\s+version: (?<currentValue>v[0-9][0-9.]*)"
+      ],
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "Gateway service versions (the image tag of a Docker Compose service on the gateway host): a `# renovate: datasource=... depName=...` comment above the `version:` line opts it in, in the example inventory and in an instance's own",
+      "managerFilePatterns": [
+        "/(^|/)group_vars/gateway\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
+      ]
     }
   ]
 }
