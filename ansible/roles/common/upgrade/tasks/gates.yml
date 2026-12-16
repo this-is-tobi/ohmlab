@@ -1,0 +1,148 @@
+---
+# Health gates over common_upgrade_state. Reads state, changes nothing: it stops
+# the run when the cluster is not in a state where taking this node down is safe.
+
+- name: Work out which nodes are Ready
+  ansible.builtin.set_fact:
+    common_upgrade_gate_ready: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- for node in common_upgrade_state.nodes -%}
+      {%- for cond in node.status.conditions | default([]) -%}
+      {%- if cond.type == 'Ready' and cond.status == 'True' -%}
+      {%- set ns.out = ns.out + [node.metadata.name] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+- name: Gate nodes — every other node is Ready and schedulable
+  ansible.builtin.set_fact:
+    common_upgrade_gate_nodes: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- set names = common_upgrade_state.nodes | map(attribute='metadata.name') | list -%}
+      {%- if common_upgrade_node_name not in names -%}
+      {%- set ns.out = ns.out + [common_upgrade_node_name ~ ' is not a node of the cluster (set common_upgrade_node_name when the inventory name differs from the node name)'] -%}
+      {%- elif common_upgrade_node_name not in common_upgrade_gate_ready -%}
+      {%- set ns.out = ns.out + [common_upgrade_node_name ~ ' (the node being upgraded) is not Ready'] -%}
+      {%- endif -%}
+      {%- for node in common_upgrade_state.nodes -%}
+      {%- set name = node.metadata.name -%}
+      {%- if name != common_upgrade_node_name
+            and name not in common_upgrade_ignore_nodes
+            and common_upgrade_annotation not in (node.metadata.annotations | default({})) -%}
+      {%- if name not in common_upgrade_gate_ready -%}
+      {%- set ns.out = ns.out + [name ~ ' is not Ready'] -%}
+      {%- elif node.spec.unschedulable | default(false) -%}
+      {%- set ns.out = ns.out + [name ~ ' is cordoned (not by this role)'] -%}
+      {%- endif -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+- name: Work out the control plane
+  ansible.builtin.set_fact:
+    common_upgrade_gate_control_plane: >-
+      {%- set ns = namespace(members=[], ready_others=0, target=false) -%}
+      {%- for node in common_upgrade_state.nodes -%}
+      {%- if 'node-role.kubernetes.io/etcd' in (node.metadata.labels | default({})) -%}
+      {%- set ns.members = ns.members + [node.metadata.name] -%}
+      {%- if node.metadata.name == common_upgrade_node_name -%}
+      {%- set ns.target = true -%}
+      {%- elif node.metadata.name in common_upgrade_gate_ready -%}
+      {%- set ns.ready_others = ns.ready_others + 1 -%}
+      {%- endif -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ {'size': ns.members | length, 'ready_others': ns.ready_others, 'target': ns.target} }}
+
+- name: Gate quorum — the control plane keeps a majority without this node
+  ansible.builtin.set_fact:
+    common_upgrade_gate_quorum: >-
+      {%- set cp = common_upgrade_gate_control_plane -%}
+      {%- set needed = cp.size // 2 + 1 -%}
+      {%- if cp.target and cp.size >= 3 and cp.ready_others < needed -%}
+      {{ ['only ' ~ cp.ready_others ~ ' of the other ' ~ (cp.size - 1) ~ ' control-plane nodes are Ready, a quorum of ' ~ cp.size ~ ' needs ' ~ needed ~ ' without ' ~ common_upgrade_node_name] }}
+      {%- else -%}
+      {{ [] }}
+      {%- endif -%}
+
+- name: Warn that a small control plane has no quorum to protect
+  ansible.builtin.debug:
+    msg: >-
+      {{ common_upgrade_node_name }} is one of {{ common_upgrade_gate_control_plane.size }}
+      control-plane node(s): no etcd quorum survives its reboot, expect the API to be
+      unavailable until it is back.
+  when:
+    - common_upgrade_gate_control_plane.target
+    - common_upgrade_gate_control_plane.size < 3
+
+- name: Gate upgrade-controller — no node upgrade plan is running
+  ansible.builtin.set_fact:
+    common_upgrade_gate_upgrade_controller: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- for plan in common_upgrade_state.plans -%}
+      {%- set done = namespace(value=false) -%}
+      {%- for cond in plan.status.conditions | default([]) -%}
+      {%- if cond.type == 'Complete' and cond.status == 'True' -%}{%- set done.value = true -%}{%- endif -%}
+      {%- endfor -%}
+      {%- if not done.value -%}
+      {%- set ns.out = ns.out + ['plan ' ~ plan.metadata.name ~ ' is not Complete'] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+- name: Gate storage — attached volumes are healthy
+  ansible.builtin.set_fact:
+    common_upgrade_gate_storage: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- for volume in common_upgrade_state.volumes -%}
+      {%- if volume.status.state | default('') == 'attached' and volume.status.robustness | default('') != 'healthy' -%}
+      {%- set ns.out = ns.out + ['volume ' ~ volume.metadata.name ~ ' is ' ~ volume.status.robustness | default('unknown')] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+- name: Gate databases — every database instance is ready
+  ansible.builtin.set_fact:
+    common_upgrade_gate_databases: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- for cluster in common_upgrade_state.pg_clusters -%}
+      {%- if cluster.status.readyInstances | default(0) != cluster.status.instances | default(0) -%}
+      {%- set ns.out = ns.out + ['database ' ~ cluster.metadata.namespace ~ '/' ~ cluster.metadata.name ~ ' has ' ~ cluster.status.readyInstances | default(0) ~ ' of ' ~ cluster.status.instances | default(0) ~ ' instances ready'] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+- name: Collect the gates that failed
+  ansible.builtin.set_fact:
+    common_upgrade_gate_failures: >-
+      {%- set all = {
+            'nodes': common_upgrade_gate_nodes,
+            'quorum': common_upgrade_gate_quorum,
+            'upgrade-controller': common_upgrade_gate_upgrade_controller,
+            'storage': common_upgrade_gate_storage,
+            'databases': common_upgrade_gate_databases} -%}
+      {%- set ns = namespace(out={}) -%}
+      {%- for gate, offenders in all.items() -%}
+      {%- if offenders and gate not in common_upgrade_skip_gates -%}
+      {%- set _ = ns.out.update({gate: offenders}) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+- name: Report the gates that are skipped
+  ansible.builtin.debug:
+    msg: "Health gate '{{ item }}' skipped (listed in common_upgrade_skip_gates)"
+  loop: "{{ common_upgrade_skip_gates }}"
+
+- name: Stop when a health gate failed
+  ansible.builtin.fail:
+    msg: |-
+      {% for gate, offenders in common_upgrade_gate_failures.items() %}
+      Health gate '{{ gate }}' failed:
+      {% for offender in offenders %}
+        - {{ offender }}
+      {% endfor %}
+      {% endfor %}
+      Fix this, or skip the gate with common_upgrade_skip_gates: [{{ common_upgrade_gate_failures.keys() | join(', ') }}].
+  when: common_upgrade_gate_failures | length > 0
