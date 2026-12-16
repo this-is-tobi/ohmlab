@@ -1,0 +1,4 @@
+---
+- name: Upgrade a cluster node
+  ansible.builtin.debug:
+    msg: "node upgrade of {{ inventory_hostname }}"

@@ -2,14 +2,48 @@
 # vars_files come from the inventory in use (ansible.cfg's ./inventory, or the
 # directory in ANSIBLE_INVENTORY): a path relative to this playbook would read
 # the product's copy, and vars_files outrank the inventory's own group_vars.
-# All
-- name: OS Upgrade
-  hosts: all
+
+# One node at a time, workers first so the control plane keeps the cluster
+# reachable, then the hosts outside the cluster. A failure anywhere ends the run.
+# Workers
+- name: OS Upgrade (workers)
+  hosts: workers
   become: true
   vars_files:
     - "{{ ansible_inventory_sources | first }}/group_vars/vault.yml"
     - "{{ ansible_inventory_sources | first }}/group_vars/all.yml"
   serial: 1
+  any_errors_fatal: true
+  roles:
+    - role: common/upgrade
+  tags:
+    - os-upgrade
+    - never
+
+# Masters
+- name: OS Upgrade (control plane)
+  hosts: masters
+  become: true
+  vars_files:
+    - "{{ ansible_inventory_sources | first }}/group_vars/vault.yml"
+    - "{{ ansible_inventory_sources | first }}/group_vars/all.yml"
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - role: common/upgrade
+  tags:
+    - os-upgrade
+    - never
+
+# Hosts outside the cluster
+- name: OS Upgrade (other hosts)
+  hosts: all:!k3s
+  become: true
+  vars_files:
+    - "{{ ansible_inventory_sources | first }}/group_vars/vault.yml"
+    - "{{ ansible_inventory_sources | first }}/group_vars/all.yml"
+  serial: 1
+  any_errors_fatal: true
   roles:
     - role: common/upgrade
   tags:
