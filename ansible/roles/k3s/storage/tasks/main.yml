@@ -29,10 +29,19 @@
   when: (additional_disk is defined) and additional_disk | bool
   changed_when: false
 
+# nofail: a disk that does not mount must not drop the boot to emergency mode, with
+# no network. k3s still starts after the mount attempt, without requiring it.
 - name: Mount storage device by UUID
   ansible.posix.mount:
     path: /storage01
     src: UUID={{ k3s_sda_uuid.stdout_lines[0] }}
     fstype: ext4
+    opts: defaults,nofail,x-systemd.before=k3s.service
     state: mounted
+  register: k3s_storage_mount
   when: (additional_disk is defined) and additional_disk | bool and (k3s_sda_uuid is succeeded)
+
+- name: Let systemd read the new mount options
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: k3s_storage_mount is changed
