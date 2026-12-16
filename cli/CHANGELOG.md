@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.6](https://github.com/this-is-tobi/ohmlab/compare/v0.11.5...v0.11.6) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** update module golang.org/x/crypto to v0.62.0 ([4544417](https://github.com/this-is-tobi/ohmlab/commit/4544417b35c5184a0109a831ad76e08310e18971))
+
 ## [0.11.5](https://github.com/this-is-tobi/ohmlab/compare/v0.11.4...v0.11.5) (2026-12-11)
 
 
