@@ -524,11 +524,14 @@ vso:
             key:
               text: '{{ get .Secrets "bouncers" | dig "traefik" "" }}'
 
-# -- Rendered by templates/prometheusrule.yaml (this wrapper chart, not the
-# crowdsec subchart).
+# -- Rendered by templates/prometheusrule.yaml and templates/dashboards.yaml
+# (this wrapper chart, not the crowdsec subchart).
 monitoring:
   prometheusRule:
     enabled: true
+  dashboards:
+    enabled: true
+    folder: Services
 
 # Zero-trust NetworkPolicy for this namespace (templates/networkpolicy.yaml).
 # Disabled by default — real rules live in the instance override.

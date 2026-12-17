@@ -387,6 +387,7 @@ Every app that has a dashboard ships it in its own `dashboards/` folder: a templ
 | [ohmlab](../charts/ohmlab/dashboards/)                                   | Argo CD                                                                 |
 | [cert-manager](../argo-cd/apps/cert-manager/dashboards/)                 | cert-manager                                                            |
 | [cloudnative-pg](../argo-cd/apps/cloudnative-pg/dashboards/)             | CloudNativePG                                                           |
+| [crowdsec](../argo-cd/apps/crowdsec/dashboards/)                         | CrowdSec                                                                |
 | [gitea](../argo-cd/apps/gitea/dashboards/)                               | Gitea                                                                   |
 | [kyverno](../argo-cd/apps/kyverno/dashboards/)                           | Kyverno                                                                 |
 | [longhorn](../argo-cd/apps/longhorn/dashboards/)                         | Longhorn                                                                |

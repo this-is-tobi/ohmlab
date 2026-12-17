@@ -1,0 +1,85 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+# Bouncers that never poll while LAPI is up fire; polling ones never do.
+- interval: 1m
+  input_series:
+  - series: 'kube_deployment_status_replicas_available{namespace="test", deployment="ci-lapi"}'
+    values: '1x40'
+  - series: 'cs_lapi_bouncer_requests_total{namespace="test", bouncer="traefik@10.0.0.1"}'
+    values: '5x40'
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: CrowdsecBouncerNotPolling
+    exp_alerts: []
+  - eval_time: 30m
+    alertname: CrowdsecBouncerNotPolling
+    exp_alerts:
+    - exp_labels: {severity: warning}
+      exp_annotations:
+        summary: No bouncer has fetched the CrowdSec decisions for 45m
+        description: LAPI is up but nothing asks it for decisions, so the bans it holds are not enforced. Check the Traefik bouncer plugin and its path to LAPI.
+- interval: 1m
+  input_series:
+  - series: 'kube_deployment_status_replicas_available{namespace="test", deployment="ci-lapi"}'
+    values: '1x40'
+  - series: 'cs_lapi_bouncer_requests_total{namespace="test", bouncer="traefik@10.0.0.1"}'
+    values: '0+3x40'
+  alert_rule_test:
+  - eval_time: 35m
+    alertname: CrowdsecBouncerNotPolling
+    exp_alerts: []
+# No poll while LAPI itself is down is the LAPI alert's business.
+- interval: 1m
+  input_series:
+  - series: 'kube_deployment_status_replicas_available{namespace="test", deployment="ci-lapi"}'
+    values: '0x40'
+  alert_rule_test:
+  - eval_time: 35m
+    alertname: CrowdsecBouncerNotPolling
+    exp_alerts: []
+# A blocklist pull older than 6h fires; a recent one and a fresh LAPI
+# (timestamp 0 until its first pull) never do.
+- interval: 1m
+  input_series:
+  - series: 'cs_capi_last_pull_timestamp{namespace="test", pod="ci-lapi-old"}'
+    values: '1x500'
+  - series: 'cs_capi_last_pull_timestamp{namespace="test", pod="ci-lapi-new"}'
+    values: '0x500'
+  - series: 'cs_capi_last_pull_timestamp{namespace="test", pod="ci-lapi-ok"}'
+    values: '0+60x500'
+  alert_rule_test:
+  - eval_time: 5h
+    alertname: CrowdsecCapiPullStale
+    exp_alerts: []
+  - eval_time: 7h
+    alertname: CrowdsecCapiPullStale
+    exp_alerts:
+    - exp_labels: {severity: warning, namespace: test, pod: ci-lapi-old}
+      exp_annotations:
+        summary: CrowdSec has not refreshed the community blocklist for 6h
+        description: Local detection and the lists already loaded keep working, but the community blocklist ages. Check LAPI's egress to the Central API.
+# Dropped decisions fire; a queue that drops nothing never does.
+- interval: 1m
+  input_series:
+  - series: 'cs_postoverflow_dropped_total{namespace="test", machine="pi5"}'
+    values: '0 0 0 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3'
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CrowdsecDecisionsDropped
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: CrowdsecDecisionsDropped
+    exp_alerts:
+    - exp_labels: {severity: warning}
+      exp_annotations:
+        summary: CrowdSec is dropping decisions after an overflow
+        description: The post-overflow queue is full, so detections are not turned into alerts or bans. Look at the agent and LAPI load.
+- interval: 1m
+  input_series:
+  - series: 'cs_postoverflow_dropped_total{namespace="test", machine="pi5"}'
+    values: '0x30'
+  alert_rule_test:
+  - eval_time: 25m
+    alertname: CrowdsecDecisionsDropped
+    exp_alerts: []
