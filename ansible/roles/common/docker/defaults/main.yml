@@ -1,3 +1,4 @@
 ---
-# common/docker defaults — no configurable variables.
-# Docker CE is installed from the official repository.
+# common/docker defaults — Docker CE is installed from the official repository.
+# Where the kernel lists the cgroup controllers it runs with.
+common_docker_cgroup_controllers: /sys/fs/cgroup/cgroup.controllers
