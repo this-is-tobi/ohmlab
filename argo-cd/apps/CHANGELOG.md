@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.27.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.26.3...catalog-v0.27.0) (2026-12-17)
+
+
+### Features
+
+* **crowdsec:** add a grafana dashboard and enforcement alerts ([6c04ecb](https://github.com/this-is-tobi/ohmlab/commit/6c04ecb5de2eedb781d0b17004e3143bef31c7fd))
+* **crowdsec:** let grafana read the crowdsec database through a role limited to its activity tables ([99187b5](https://github.com/this-is-tobi/ohmlab/commit/99187b57b78bf351d2b6fcfec2542a89571b96e9))
+
+
+### Bug Fixes
+
+* **deps:** update dependency maxlerebourg/crowdsec-bouncer-traefik-plugin to v1.8.5 ([5de447e](https://github.com/this-is-tobi/ohmlab/commit/5de447e252458a50ff035f71917de5ae82b7973e))
+* **deps:** update ghcr.io/actions/actions-runner docker tag to v2.339.1 ([04cf9fa](https://github.com/this-is-tobi/ohmlab/commit/04cf9fabecddc2f074a5e2e32d2e4958d53721f1))
+* **deps:** update ghcr.io/this-is-tobi/ohmlab/controller docker tag to v0.11.7 ([f4c7d62](https://github.com/this-is-tobi/ohmlab/commit/f4c7d629960eb29e486c3c9aa85acad004132170))
+* **deps:** update helm release cert-manager to v1.21.4 ([f843b3b](https://github.com/this-is-tobi/ohmlab/commit/f843b3b8845d12876e3e7dddd417b31f851fa2d2))
+* **deps:** update helm release cilium to v1.20.6 ([f7f1a8a](https://github.com/this-is-tobi/ohmlab/commit/f7f1a8aa6819bb785109a40adf5859a3e361a5c4))
+* **deps:** update helm release loki to v22.3.0 ([fa18447](https://github.com/this-is-tobi/ohmlab/commit/fa18447b13c0e5c2896d3cd4db0c87ee94258868))
+* **deps:** update helm release mattermost-team-edition to v6.6.115 ([74e8c99](https://github.com/this-is-tobi/ohmlab/commit/74e8c99519f09048a3793eb9c882984a7b0da050))
+* **deps:** update helm release traefik to v43.3.1 ([3b74397](https://github.com/this-is-tobi/ohmlab/commit/3b7439722b39698f4020e96b8546d57b9731be1a))
+* **deps:** update kube-prometheus-stack docker tag to v96.5.0 ([0065679](https://github.com/this-is-tobi/ohmlab/commit/00656796207819357b139be56fe881aafce51ea8))
+
 ## [0.26.3](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.26.2...catalog-v0.26.3) (2026-12-16)
 
 
