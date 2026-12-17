@@ -19,6 +19,16 @@ base="${1:?usage: compare-instance-renders.sh <base dir> <head dir>}"
 head="${2:?usage: compare-instance-renders.sh <base dir> <head dir>}"
 removed=() changed=() added=()
 
+# A Job named after a checksum of its spec (Cilium's certgen) is replaced by
+# one with another checksum whenever its spec changes, which is how the chart
+# renews it: it is not a removal while the head still renders a Job with the
+# same name and a checksum.
+renewed_job() { # renewed_job <head objects file> <id>
+  [[ "$2" =~ ^(Job/[^/]+/.+)-[0-9a-f]{10}$ ]] || return 1
+  awk -v prefix="${BASH_REMATCH[1]}-" 'index($1, prefix) == 1 && length($1) == length(prefix) + 10 \
+    && substr($1, length(prefix) + 1) ~ /^[0-9a-f]+$/ {found = 1} END {exit !found}' "$1"
+}
+
 while IFS= read -r file; do
   app="${file#"$base"/}"; app="${app%.objects}"
   if [ ! -f "$head/$app.objects" ]; then
@@ -27,7 +37,8 @@ while IFS= read -r file; do
   fi
   while IFS=' ' read -r id hash; do
     other=$(awk -v id="$id" '$1 == id {print $2}' "$head/$app.objects")
-    if [ -z "$other" ]; then removed+=("$app: $id")
+    if [ -z "$other" ]; then
+      if renewed_job "$head/$app.objects" "$id"; then changed+=("$app: $id"); else removed+=("$app: $id"); fi
     elif [ "$other" != "$hash" ]; then changed+=("$app: $id"); fi
   done <"$file"
   while IFS=' ' read -r id _; do

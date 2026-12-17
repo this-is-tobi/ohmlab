@@ -54,6 +54,24 @@ render head app 'Deployment/a/x aaaa'
 render head store 'Deployment/s/rustfs bbbb' 'Service/s/rustfs-svc cccc'
 expect "a new app's objects are counted" 0 "(0 changed, 2 added)"
 
+# A Job named after a checksum of its spec is replaced by one with another
+# checksum whenever the spec changes (Cilium's certgen does): not a removal.
+render base cni 'Job/kube-system/certgen-4aec0f5f6b aaaa' 'Deployment/kube-system/op bbbb'
+render head cni 'Job/kube-system/certgen-bc4d9417c6 cccc' 'Deployment/kube-system/op bbbb'
+expect "a checksum-named Job replaced by another passes" 0 "nothing deleted or renamed (1 changed, 1 added)"
+
+render base cni 'Job/kube-system/certgen-4aec0f5f6b aaaa' 'Deployment/kube-system/op bbbb'
+render head cni 'Deployment/kube-system/op bbbb'
+expect "a checksum-named Job that is gone fails" 1 "cni: Job/kube-system/certgen-4aec0f5f6b"
+
+render base cni 'Job/kube-system/certgen-4aec0f5f6b aaaa'
+render head cni 'Job/kube-system/other-bc4d9417c6 cccc'
+expect "a Job replaced by one of another name fails" 1 "cni: Job/kube-system/certgen-4aec0f5f6b"
+
+render base cni 'Deployment/kube-system/op-4aec0f5f6b aaaa'
+render head cni 'Deployment/kube-system/op-bc4d9417c6 cccc'
+expect "a checksum-named object that is not a Job fails" 1 "cni: Deployment/kube-system/op-4aec0f5f6b"
+
 render base app 'Role/a/x aaaa' 'Deployment/a/y bbbb'
 render head app 'Deployment/a/y bbbb'
 ALLOWED='lab/core/app: Role/a/x' expect "a removal the change acknowledges passes and is listed" 0 "acknowledged by the change (1)"
