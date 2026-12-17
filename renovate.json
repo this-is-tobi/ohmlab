@@ -144,7 +144,8 @@
         "helm-values"
       ],
       "matchFileNames": [
-        "argo-cd/apps/cloudnative-pg/values.yaml"
+        "argo-cd/apps/cloudnative-pg/values.yaml",
+        "argo-cd/apps/crowdsec/values.yaml"
       ],
       "matchDepNames": [
         "ghcr.io/cloudnative-pg/postgresql"
@@ -332,7 +333,8 @@
       "customType": "regex",
       "description": "Postgres images in the shared CNPG ClusterImageCatalog \u2014 tags carry a build timestamp, which the default docker versioning treats as an incompatible suffix, so it is parsed as the patch component instead",
       "managerFilePatterns": [
-        "/^argo-cd/apps/cloudnative-pg/values\\.yaml$/"
+        "/^argo-cd/apps/cloudnative-pg/values\\.yaml$/",
+        "/^argo-cd/apps/crowdsec/values\\.yaml$/"
       ],
       "matchStrings": [
         "image: (?<depName>ghcr\\.io/cloudnative-pg/postgresql):(?<currentValue>\\d+\\.\\d+-\\d{12}-standard-trixie)@(?<currentDigest>sha256:[a-f0-9]{64})"

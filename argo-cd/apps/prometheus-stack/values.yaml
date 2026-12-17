@@ -601,6 +601,26 @@ vso:
               text: '{{ get .Secrets "postgres" | dig "app" "username" "" }}'
             password:
               text: '{{ get .Secrets "postgres" | dig "app" "password" "" }}'
+    # The password of the read-only role Grafana's CrowdSec data source logs in
+    # with (crowdsecDatasource below). This path is where it is generated; the
+    # crowdsec app's path copies it. Off until the path holds crowdsecReader.
+    crowdsecReader:
+      enabled: false
+      type: kv-v2
+      vaultAuthRef: prometheus-stack-vso-default
+      refreshAfter: 1h
+      hmacSecretData: true
+      destination:
+        name: grafana-crowdsec-reader
+        create: true
+        type: Opaque
+        transformation:
+          excludeRaw: true
+          excludes:
+          - ".*"
+          templates:
+            password:
+              text: '{{ get .Secrets "crowdsecReader" | dig "password" "" }}'
     # The plugin's key: the pg claim's record once the claim is on
     # (global.ohmlab.storage.pg), else postgres.s3 at the app's own path.
     grafanaPgBackup:
@@ -626,6 +646,28 @@ vso:
               text: '{{ with get .Secrets "pg" }}{{ dig "region" "" . }}{{ else }}{{ get .Secrets "postgres" | dig "s3" "region" "" }}{{ end }}'
             ca.crt:
               text: '{{ with get .Secrets "pg" }}{{ dig "ca" "" . }}{{ end }}'
+
+# Grafana's data source on the CrowdSec database (templates/crowdsec-datasource.yaml):
+# the alerts and decisions behind the "CrowdSec activity" dashboard. Needs the
+# read-only role the crowdsec app creates (its grafanaReader), the Secret
+# vso.vaultStaticSecrets.crowdsecReader renders, that password in Grafana's
+# environment (kube-prometheus-stack.grafana.envValueFrom, name below) and an
+# ingress rule on the crowdsec side for Grafana to reach the database.
+crowdsecDatasource:
+  enabled: false
+  name: CrowdSec
+  uid: crowdsec-db
+  host: crowdsec-pg-cluster-r.crowdsec.svc.cluster.local
+  port: 5432
+  database: crowdsec
+  user: grafana_reader
+  # Grafana reads the password from this environment variable.
+  passwordEnv: CROWDSEC_DB_PASSWORD
+  # Encrypted, with the server's certificate not checked, like Grafana's own
+  # database connection: verify-full needs the cluster's CA mounted into
+  # Grafana (jsonData.sslRootCertFile) and the pg_hba of the database already
+  # refuses a client that does not use TLS.
+  sslMode: require
 
 # Centralized log aggregation, off by default — enable per-instance.
 # This chart's own switches for Loki live here rather than under `loki:`:
