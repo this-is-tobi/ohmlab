@@ -1,0 +1,28 @@
+---
+# Longhorn waits this long for the replicas of an unreachable node before it
+# builds full new copies elsewhere. A drain, an upgrade and a reboot outlast the
+# default on slow disks, so it is raised while a node is out. The old value stays
+# on the setting itself: whichever run finds the volumes healthy puts it back.
+- name: Raise the Longhorn replica replenishment wait
+  when:
+    - common_upgrade_replica_wait | int > 0
+    - "'volumes.longhorn.io' in common_upgrade_state.crds"
+  block:
+    - name: Read the replica replenishment wait
+      ansible.builtin.include_tasks: replica-wait-read.yml
+
+    - name: Raise the wait and record the old value
+      ansible.builtin.command: >-
+        k3s kubectl patch settings.longhorn.io {{ common_upgrade_wait_setting.metadata.name }}
+        -n {{ common_upgrade_wait_setting.metadata.namespace }} --type=merge -p '{{ patch | to_json }}'
+      vars:
+        # A record already there is the original value: only the wait changes.
+        record: >-
+          {{ {} if common_upgrade_replica_wait_annotation in (common_upgrade_wait_setting.metadata.annotations | default({}))
+             else {'metadata': {'annotations': {common_upgrade_replica_wait_annotation: common_upgrade_wait_setting.value}}} }}
+        patch: "{{ {'value': common_upgrade_replica_wait | string} | combine(record) }}"
+      delegate_to: "{{ common_upgrade_ctl }}"
+      changed_when: true
+      when:
+        - common_upgrade_wait_setting | length > 0
+        - common_upgrade_wait_setting.value | int < common_upgrade_replica_wait | int

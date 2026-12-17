@@ -28,6 +28,14 @@
   ansible.builtin.include_tasks: report.yml
   when: common_upgrade_nothing_to_do and not common_upgrade_resuming
 
+# A run that stopped after this node's volumes recovered may have left it raised.
+- name: Put back a replica wait an earlier run left raised
+  ansible.builtin.include_tasks: replica-wait-restore.yml
+  when:
+    - common_upgrade_nothing_to_do and not common_upgrade_resuming
+    # Without the storage gate nothing says the volumes are healthy.
+    - "'storage' not in common_upgrade_skip_gates"
+
 - name: Leave a node that needs nothing alone
   ansible.builtin.meta: end_host
   when: common_upgrade_nothing_to_do and not common_upgrade_resuming
@@ -51,6 +59,8 @@
   block:
     - name: Hand database primaries over
       ansible.builtin.include_tasks: cnpg.yml
+    - name: Give the node time before its replicas are rebuilt elsewhere
+      ansible.builtin.include_tasks: replica-wait.yml
     - name: Drain
       ansible.builtin.include_tasks: drain.yml
     - name: Upgrade
@@ -72,6 +82,9 @@
 
 - name: Wait for the cluster to recover
   ansible.builtin.include_tasks: recover-cluster.yml
+
+- name: Put the replica wait back
+  ansible.builtin.include_tasks: replica-wait-restore.yml
 
 - name: Report
   ansible.builtin.include_tasks: report.yml

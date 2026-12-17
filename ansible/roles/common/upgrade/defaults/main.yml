@@ -17,6 +17,9 @@ common_upgrade_node_ready_timeout: 900
 # Longest to wait for workloads, volumes and databases to recover before the
 # run stops instead of moving on to the next node.
 common_upgrade_recovery_timeout: 1800
+# Longhorn's replica replenishment wait while a node is out, restored afterwards
+# (0 leaves it alone). Raised only, never lowered.
+common_upgrade_replica_wait: 3600
 # Pause between two polls of the cluster.
 common_upgrade_poll_delay: 15
 
@@ -32,5 +35,7 @@ common_upgrade_skip_gates: []
 
 # Marks a node this role cordoned, so a rerun resumes it instead of refusing.
 common_upgrade_annotation: ohmlab.fr/os-upgrade-cordon
+# Keeps the replica wait this role raised, on the Longhorn setting itself.
+common_upgrade_replica_wait_annotation: ohmlab.fr/os-upgrade-previous
 # Node name as the cluster knows it, when it differs from the inventory name.
 common_upgrade_node_name: "{{ inventory_hostname }}"
