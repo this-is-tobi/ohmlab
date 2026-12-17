@@ -1,0 +1,13 @@
+---
+- name: Read the Longhorn settings
+  ansible.builtin.command: k3s kubectl get settings.longhorn.io -A -o json --request-timeout=30s
+  delegate_to: "{{ common_upgrade_ctl }}"
+  register: common_upgrade_raw_settings
+  changed_when: false
+  check_mode: false
+
+- name: Pick the replica replenishment wait
+  ansible.builtin.set_fact:
+    common_upgrade_wait_setting: >-
+      {{ (common_upgrade_raw_settings.stdout | from_json)['items']
+         | selectattr('metadata.name', 'equalto', 'replica-replenishment-wait-interval') | first | default({}) }}

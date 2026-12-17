@@ -1,0 +1,19 @@
+---
+- name: Restore the Longhorn replica replenishment wait
+  when: "'volumes.longhorn.io' in common_upgrade_state.crds"
+  block:
+    - name: Read the replica replenishment wait
+      ansible.builtin.include_tasks: replica-wait-read.yml
+
+    - name: Put the old value back and drop the record
+      ansible.builtin.command: >-
+        k3s kubectl patch settings.longhorn.io {{ common_upgrade_wait_setting.metadata.name }}
+        -n {{ common_upgrade_wait_setting.metadata.namespace }} --type=merge -p '{{ patch | to_json }}'
+      vars:
+        patch:
+          metadata:
+            annotations: "{{ {common_upgrade_replica_wait_annotation: none} }}"
+          value: "{{ common_upgrade_wait_setting.metadata.annotations[common_upgrade_replica_wait_annotation] | string }}"
+      delegate_to: "{{ common_upgrade_ctl }}"
+      changed_when: true
+      when: common_upgrade_replica_wait_annotation in (common_upgrade_wait_setting.metadata.annotations | default({}))
