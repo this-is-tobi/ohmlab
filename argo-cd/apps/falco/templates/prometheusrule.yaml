@@ -1,0 +1,54 @@
+{{- if and .Values.monitoring.prometheusRule.enabled .Values.falco.metrics.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}-alerts
+  namespace: {{ .Release.Namespace }}
+spec:
+  groups:
+  - name: falco
+    rules:
+    - alert: FalcoDown
+      expr: up{job="falco"} == 0
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: Falco is not reporting on {{ "{{ $labels.pod }}" }}
+        description: >-
+          A node without a running Falco pod is not watched. Check the pod
+          and its init containers with kubectl -n {{ .Release.Namespace }} describe pod.
+    - alert: FalcoEventsDropped
+      # The kernel buffer overflowed: Falco missed syscalls, so a rule could
+      # not have matched them.
+      expr: sum by (pod) (increase(falcosecurity_scap_n_drops_total[10m])) > 0
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: Falco dropped syscall events on {{ "{{ $labels.pod }}" }}
+        description: >-
+          The node produces more syscalls than Falco reads. Raise the pod's
+          CPU limit or the driver's buffer size (driver.modernEbpf.bufSizePreset).
+    - alert: FalcoOutputsDropped
+      expr: sum by (pod) (increase(falcosecurity_falco_outputs_queue_num_drops_total[10m])) > 0
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: Falco dropped alerts on {{ "{{ $labels.pod }}" }}
+        description: >-
+          Rule matches were lost before reaching the output queue. Check the
+          pod's CPU use and the rate of matches on the Falco dashboard.
+    - alert: FalcoHighPriorityRule
+      # The label is matched by name or by number: Emergency, Alert and
+      # Critical are 0, 1 and 2.
+      expr: sum by (priority) (increase(falcosecurity_falco_rules_matches_total{priority=~"(?i)emergency|alert|critical|0|1|2"}[5m])) > 0
+      labels:
+        severity: critical
+      annotations:
+        summary: A Falco rule of priority {{ "{{ $labels.priority }}" }} matched
+        description: >-
+          Read the events in Loki ({namespace="{{ .Release.Namespace }}"} | json) or the
+          Falco dashboard for the rule, the container and the command.
+{{- end }}

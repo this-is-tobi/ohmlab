@@ -1,0 +1,87 @@
+# Falco: runtime threat detection. It watches the syscalls of every container
+# on every node and raises an event when one matches a rule (a shell in a pod,
+# a read of /etc/shadow, a write below /bin, a container escape attempt).
+monitoring:
+  prometheusRule:
+    enabled: true
+
+falco:
+  # The modern eBPF probe is built into the Falco binary: no kernel headers,
+  # no kernel module and no driver-loader init container. It needs a kernel
+  # with BTF (CONFIG_DEBUG_INFO_BTF).
+  driver:
+    kind: modern_ebpf
+    modernEbpf:
+      # Capabilities (BPF, PERFMON, SYS_RESOURCE, SYS_PTRACE) rather than a
+      # privileged container.
+      leastPrivileged: true
+    loader:
+      enabled: false
+
+  # Only the runtime k3s uses: the chart mounts the directory of every socket
+  # it is told about, so a short list keeps the host paths to one.
+  collectors:
+    containerEngine:
+      engines:
+        cri:
+          sockets: ["/run/k3s/containerd/containerd.sock"]
+        docker:
+          enabled: false
+        podman:
+          enabled: false
+        containerd:
+          enabled: false
+        lxc:
+          enabled: false
+        libvirt_lxc:
+          enabled: false
+        bpm:
+          enabled: false
+
+  # A DaemonSet pod per node, on the Pi nodes too: the defaults (512Mi
+  # requested) are sized for a server.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  # Rule updates (a weekly fetch) and their first install.
+  falcoctl:
+    artifact:
+      install:
+        resources: &falcoctlResources
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+      follow:
+        resources: *falcoctlResources
+
+  falco:
+    # Events as JSON on stdout: Alloy ships them to Loki with the pod logs.
+    json_output: true
+    # Rules below this priority are not loaded: the debug and info ones are
+    # the noisy, costly ones.
+    priority: notice
+
+  metrics:
+    enabled: true
+    # The chart's hour is too coarse to graph or alert on.
+    interval: 1m
+
+  serviceMonitor:
+    create: true
+    interval: 30s
+
+  grafana:
+    dashboards:
+      enabled: true
+      configMaps:
+        falco:
+          folder: Security
+          folderAnnotation: grafana_folder

@@ -1,0 +1,6 @@
+# falco — runtime threat detection from the nodes' syscalls. Off in the example
+# instance. The defaults fit Raspberry Pi nodes (50m and 128Mi requested per
+# node); override `falco.resources` for larger ones, or add rules through
+# `falco.customRules`.
+
+falco: {}

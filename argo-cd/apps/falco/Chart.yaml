@@ -1,0 +1,9 @@
+apiVersion: v2
+name: falco
+type: application
+version: 0.1.0
+dependencies:
+- name: falco
+  alias: falco
+  version: 9.2.2
+  repository: https://falcosecurity.github.io/charts

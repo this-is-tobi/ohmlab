@@ -177,3 +177,69 @@ results:
   resources:
   - node-collector-init-other-image
   result: fail
+- policy: pod-security-baseline
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - falco-abc12
+  result: pass
+- policy: pod-security-baseline
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - falco-privileged
+  result: fail
+- policy: pod-security-baseline
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - falco-other-image
+  result: fail
+- policy: pod-security-baseline
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - falco-sys-admin
+  result: fail
+- policy: pod-security-baseline
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - falco-hostnetwork
+  result: fail
+- policy: pod-security-baseline
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - falco-hostpath-root
+  result: fail
+- policy: pod-security-baseline
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - falco-wrong-ns
+  result: fail
+- policy: require-non-root
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - falco-abc12
+  result: skip
+- policy: require-non-root
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - falco-other-image
+  result: fail
+- policy: require-non-root
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - falco-sys-admin
+  result: fail
+- policy: require-non-root
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - falco-wrong-ns
+  result: fail
