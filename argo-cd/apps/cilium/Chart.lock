@@ -1,12 +1,12 @@
 dependencies:
 - name: cilium
   repository: https://helm.cilium.io/
-  version: 1.20.5
+  version: 1.20.6
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.1
 - name: oauth2-proxy
   repository: https://oauth2-proxy.github.io/manifests
   version: 10.7.4
-digest: sha256:59b148d4152d8ae4833f0390a2f3740781472090f8cfbc22a1304283b7228167
-generated: "2026-12-05T08:02:00.099628477Z"
+digest: sha256:d19cbfd73278218f9063d865a66fbf726aa4998d009dff0ff11beb0d3c75db25
+generated: "2026-12-17T16:12:21.039709507Z"
