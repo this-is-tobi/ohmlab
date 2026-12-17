@@ -41,3 +41,10 @@ gateway_crowdsec_default_whitelists:
 
 # Container memory limit.
 gateway_crowdsec_default_memory_limit: 512M
+
+# Publish the engine's and the firewall bouncer's Prometheus metrics on the
+# gateway's LAN address (engine :6060, bouncer :60601), for a scrape from
+# outside the host. Off by default: the endpoints have no authentication.
+gateway_crowdsec_default_metrics: false
+gateway_crowdsec_engine_metrics_port: 6060
+gateway_crowdsec_bouncer_metrics_port: 60601

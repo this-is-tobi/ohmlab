@@ -77,3 +77,4 @@ crowdsec:
   # acquis_docker: []      # override gateway_crowdsec_default_acquis_docker
   # whitelists: []         # override gateway_crowdsec_default_whitelists
   # memory_limit: "256M"   # override gateway_crowdsec_default_memory_limit
+  # metrics: false         # publish engine :6060 and bouncer :60601 metrics on the LAN address (no auth)

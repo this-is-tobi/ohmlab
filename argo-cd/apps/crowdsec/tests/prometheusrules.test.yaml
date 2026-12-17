@@ -83,3 +83,118 @@ tests:
   - eval_time: 25m
     alertname: CrowdsecDecisionsDropped
     exp_alerts: []
+# A gateway engine that stops answering fires after 10m; a healthy one never does.
+- interval: 1m
+  input_series:
+  - series: 'up{job="crowdsec-gateway-engine", instance="gateway.test:6060"}'
+    values: '1x5 0x40'
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: CrowdsecGatewayEngineDown
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: CrowdsecGatewayEngineDown
+    exp_alerts:
+    - exp_labels: {severity: warning, job: crowdsec-gateway-engine, instance: "gateway.test:6060"}
+      exp_annotations:
+        summary: The gateway's CrowdSec engine is not reachable
+        description: Prometheus cannot scrape the engine on gateway.test:6060. Its detection and blocklist refresh may have stopped; check the container on the gateway and the published metrics port.
+- interval: 1m
+  input_series:
+  - series: 'up{job="crowdsec-gateway-engine", instance="gateway.test:6060"}'
+    values: '1x40'
+  alert_rule_test:
+  - eval_time: 30m
+    alertname: CrowdsecGatewayEngineDown
+    exp_alerts: []
+# The same for the firewall bouncer, whose silence leaves the gateway open.
+- interval: 1m
+  input_series:
+  - series: 'up{job="crowdsec-gateway-bouncer", instance="gateway.test:60601"}'
+    values: '1x5 0x40'
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: CrowdsecGatewayBouncerDown
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: CrowdsecGatewayBouncerDown
+    exp_alerts:
+    - exp_labels: {severity: warning, job: crowdsec-gateway-bouncer, instance: "gateway.test:60601"}
+      exp_annotations:
+        summary: The gateway's firewall bouncer is not reachable
+        description: "Prometheus cannot scrape the bouncer on gateway.test:60601. If it stopped, nothing is dropped at the gateway: check the crowdsec-firewall-bouncer service."
+- interval: 1m
+  input_series:
+  - series: 'up{job="crowdsec-gateway-bouncer", instance="gateway.test:60601"}'
+    values: '1x40'
+  alert_rule_test:
+  - eval_time: 30m
+    alertname: CrowdsecGatewayBouncerDown
+    exp_alerts: []
+# A bouncer that is up but holds no banned IP fires after 30m. One that holds
+# bans, or one that is down (the Down alert's business), does not.
+- interval: 1m
+  input_series:
+  - series: 'up{job="crowdsec-gateway-bouncer", instance="gateway.test:60601"}'
+    values: '1x70'
+  - series: 'fw_bouncer_banned_ips{origin="CAPI", ip_type="ipv4"}'
+    values: '0x70'
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: CrowdsecGatewayBlocklistEmpty
+    exp_alerts: []
+  - eval_time: 40m
+    alertname: CrowdsecGatewayBlocklistEmpty
+    exp_alerts:
+    - exp_labels: {severity: warning}
+      exp_annotations:
+        summary: The gateway's firewall bouncer holds no banned IP
+        description: The bouncer runs but has no decisions to enforce. Check that the gateway engine is up and that the bouncer's API key is still valid.
+- interval: 1m
+  input_series:
+  - series: 'up{job="crowdsec-gateway-bouncer", instance="gateway.test:60601"}'
+    values: '1x70'
+  - series: 'fw_bouncer_banned_ips{origin="CAPI", ip_type="ipv4"}'
+    values: '25000x70'
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: CrowdsecGatewayBlocklistEmpty
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: 'up{job="crowdsec-gateway-bouncer", instance="gateway.test:60601"}'
+    values: '0x70'
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: CrowdsecGatewayBlocklistEmpty
+    exp_alerts: []
+# A gateway blocklist pull older than 6h fires; a recent one and a fresh
+# engine (timestamp 0 until its first pull) never do.
+- interval: 1m
+  input_series:
+  - series: 'cs_gateway_capi_last_pull_timestamp'
+    values: '1x500'
+  alert_rule_test:
+  - eval_time: 400m
+    alertname: CrowdsecGatewayCapiPullStale
+    exp_alerts:
+    - exp_labels: {severity: warning}
+      exp_annotations:
+        summary: The gateway has not refreshed the community blocklist for 6h
+        description: Bans already loaded stay enforced, but the blocklist ages. Check the gateway's access to the Central API.
+- interval: 1m
+  input_series:
+  - series: 'cs_gateway_capi_last_pull_timestamp'
+    values: '0x500'
+  alert_rule_test:
+  - eval_time: 400m
+    alertname: CrowdsecGatewayCapiPullStale
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: 'cs_gateway_capi_last_pull_timestamp'
+    values: '0+60x500'
+  alert_rule_test:
+  - eval_time: 400m
+    alertname: CrowdsecGatewayCapiPullStale
+    exp_alerts: []

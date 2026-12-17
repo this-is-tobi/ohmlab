@@ -22,3 +22,7 @@ nftables:
     table: crowdsec6
     chain: crowdsec6-chain
     priority: -10
+prometheus:
+  enabled: {{ (crowdsec.metrics | default(gateway_crowdsec_default_metrics)) | bool | lower }}
+  listen_addr: {{ gatewayIp }}
+  listen_port: {{ gateway_crowdsec_bouncer_metrics_port }}
