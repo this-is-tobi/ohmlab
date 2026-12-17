@@ -1,0 +1,42 @@
+---
+# Makes the kernel that runs the one config.txt boots, and removes the old one.
+- name: Look for the config to commit
+  ansible.builtin.stat:
+    path: "/boot/firmware/{{ common_kernel_upgrade_refresh_next_config }}"
+  register: common_kup_rf_next
+
+- name: Stop without a config to commit
+  ansible.builtin.fail:
+    msg: "/boot/firmware/{{ common_kernel_upgrade_refresh_next_config }} is missing: set config.txt by hand to name the kernel that runs"
+  when: not common_kup_rf_next.stat.exists
+
+- name: Check the kernel to commit is on the boot partition
+  ansible.builtin.include_tasks: refresh-slot-check.yml
+  vars:
+    common_kup_rf_check_file: "/boot/firmware/{{ common_kernel_upgrade_refresh_next_config }}"
+
+- name: Boot the new kernel from now on
+  ansible.builtin.copy:
+    src: "/boot/firmware/{{ common_kernel_upgrade_refresh_next_config }}"
+    dest: /boot/firmware/config.txt
+    remote_src: true
+    mode: "0755"
+
+# Before the clean-up: a rerun after an interruption finds nothing left to resume.
+- name: Forget the refresh
+  ansible.builtin.file:
+    path: "{{ common_kernel_upgrade_refresh_state }}"
+    state: absent
+
+# The old kernel stays in its slot, with the config that boots it
+# (config.txt.ohmlab-debian), until the next refresh needs the room: copying that
+# config over config.txt boots it again.
+- name: Remove the test boot files
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      b=/boot/firmware
+      rm -f "${b:?}/{{ common_kernel_upgrade_tryboot_config }}" "${b:?}/{{ common_kernel_upgrade_refresh_cmdline }}" \
+        "${b:?}/{{ common_kernel_upgrade_refresh_next_config }}"
+      sync
+  changed_when: true

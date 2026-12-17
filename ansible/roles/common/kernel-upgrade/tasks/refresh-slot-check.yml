@@ -1,0 +1,21 @@
+---
+# Refuses to go on when the kernel and initramfs a config names are not on the boot
+# partition. common_kup_rf_check_file: the config to read.
+- name: Check the boot files a config names exist
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      b=/boot/firmware
+      k=$(sed -n 's/^kernel=//p' "{{ common_kup_rf_check_file }}" | tail -1)
+      i=$(sed -n 's/^initramfs \([^ ]*\).*/\1/p' "{{ common_kup_rf_check_file }}" | tail -1)
+      test -s "$b/$k" && test -s "$b/$i"
+  changed_when: false
+  register: common_kup_rf_slot_files
+  failed_when: false
+
+- name: Stop, the config names boot files that are missing
+  ansible.builtin.fail:
+    msg: >-
+      {{ common_kup_rf_check_file }} on {{ inventory_hostname }} names a kernel or initramfs that is missing from /boot/firmware,
+      nothing was changed or rebooted: put the files back, or point config.txt at a kernel that exists.
+  when: common_kup_rf_slot_files.rc != 0

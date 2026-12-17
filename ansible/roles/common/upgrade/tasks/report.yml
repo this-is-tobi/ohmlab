@@ -4,6 +4,7 @@
     common_upgrade_report: >-
       {{ inventory_hostname }}: {{ common_upgrade_packages | default(0) }} package(s),
       reboot {{ 'pending' if common_upgrade_reboot_pending | default(false) | bool else 'not needed' }}{{
+      ', Debian kernel ' ~ (common_kup_refresh_done | default('') or common_kup_refresh_target | default('')) if (common_kup_refresh_done | default('') or common_kup_refresh_target | default('')) else '' }}{{
       ', warnings: ' ~ (common_upgrade_warnings | join('; ')) if common_upgrade_warnings | default([]) else '' }}
 
 - name: Report

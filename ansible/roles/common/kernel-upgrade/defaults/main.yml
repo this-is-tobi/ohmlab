@@ -12,7 +12,8 @@
 #   - RPi firmware mailbox:           built-in           — CONFIG_RASPBERRYPI_FIRMWARE=y  ✓
 #   - Thermal (bcm2711):              bcm2711_thermal.ko — present                        ✓
 #   - rpi-eeprom updates:             depends on firmware mailbox (above)                 ✓
-#   - tryboot mechanism:              firmware-level, no kernel dependency                ✓
+#   - tryboot mechanism:              NOT supported by this kernel: it can only be requested
+#                                     from the Raspberry Pi kernel (see refresh.yml)      ✗
 #
 # NOT present (but unused by any K3s workload):
 #   - rpi_hevc_dec, bcm2835_codec, bcm2835_isp  (RPi proprietary V4L2 media pipeline)
@@ -24,8 +25,36 @@ common_kernel_upgrade_image_name: kernel8-deb.img
 common_kernel_upgrade_initramfs_name: initramfs8-deb
 common_kernel_upgrade_tryboot_config: tryboot.txt
 
-# How long to wait for the node to come back after tryboot reboot (seconds)
-common_kernel_upgrade_reboot_timeout: 300
+# Second slot: a refresh stages the new kernel here while the running one stays
+# in the first, then the slots swap roles. Only one of them is ever live.
+common_kernel_upgrade_image_name_b: kernel8-deb-b.img
+common_kernel_upgrade_initramfs_name_b: initramfs8-deb-b
+
+# Matches the kernel line of config.txt whichever slot it names.
+common_kernel_upgrade_image_regex: "^kernel=({{ common_kernel_upgrade_image_name | replace('.', '\\.') }}|{{ common_kernel_upgrade_image_name_b | replace('.', '\\.') }})"
+
+# How long to wait for the node to come back after a reboot (seconds)
+common_kernel_upgrade_reboot_timeout: 600
+
+# Move a host that already runs the Debian kernel to a newer one the package
+# installed. The firmware can only test-boot a kernel from the Raspberry Pi
+# kernel, so the node hops through it: Debian -> Raspberry Pi -> test boot of the
+# new Debian kernel -> committed. A test boot that fails falls back to the
+# Raspberry Pi kernel and the refresh puts the old Debian kernel back.
+common_kernel_upgrade_refresh: true
+# Boot parameters of the test boot: it reboots on a panic instead of hanging.
+common_kernel_upgrade_refresh_cmdline: cmdline-tryboot.txt
+common_kernel_upgrade_refresh_cmdline_extra: panic=10
+# Progress of a refresh, so a run that stops half way is undone by the next one,
+# and the versions whose test boot failed (not tried again).
+common_kernel_upgrade_refresh_state: /var/lib/ohmlab/kernel-refresh
+common_kernel_upgrade_refresh_failed: /var/lib/ohmlab/kernel-failed
+# Copies kept on the boot partition while a refresh runs: the config to go back to,
+# and the one to commit.
+common_kernel_upgrade_refresh_return_config: config.txt.ohmlab-debian
+common_kernel_upgrade_refresh_next_config: config.txt.ohmlab-next
+# Room to keep free on the boot partition besides the two kernel files (KiB).
+common_kernel_upgrade_refresh_margin_kb: 8192
 
 # Whether to make the new kernel permanent after successful tryboot
 # Set to false to only test — you must run with common_kernel_upgrade_commit=true separately

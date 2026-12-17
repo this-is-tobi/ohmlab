@@ -1,0 +1,83 @@
+---
+# Puts the Debian kernel that was running back: config.txt as it was, the staged
+# kernel and the test boot files removed, and a reboot when the host does not run
+# that kernel. Needs common_kup_rf_restore_target (the version being moved to) and
+# common_kup_rf_record_failed (true after a test boot: the version is not tried again).
+- name: Look for the config to go back to
+  ansible.builtin.stat:
+    path: "/boot/firmware/{{ common_kernel_upgrade_refresh_return_config }}"
+  register: common_kup_rf_return
+
+# Before anything is changed: a config that names missing files must not become the
+# one the next boot reads.
+- name: Check the kernel the saved config names is on the boot partition
+  ansible.builtin.include_tasks: refresh-slot-check.yml
+  vars:
+    common_kup_rf_check_file: "/boot/firmware/{{ common_kernel_upgrade_refresh_return_config }}"
+  when: common_kup_rf_return.stat.exists
+
+- name: Put the Debian config back
+  ansible.builtin.copy:
+    src: "/boot/firmware/{{ common_kernel_upgrade_refresh_return_config }}"
+    dest: /boot/firmware/config.txt
+    remote_src: true
+    mode: "0755"
+  when: common_kup_rf_return.stat.exists
+
+- name: Check config.txt boots a Debian kernel
+  ansible.builtin.command: grep -qE '{{ common_kernel_upgrade_image_regex }}' /boot/firmware/config.txt
+  changed_when: false
+  register: common_kup_rf_config
+  failed_when: false
+
+- name: Stop, there is no Debian kernel config to go back to
+  ansible.builtin.fail:
+    msg: >-
+      {{ inventory_hostname }}: config.txt does not boot a Debian kernel and no saved config is left to restore.
+      Set config.txt to name kernel={{ common_kernel_upgrade_image_name }} and the initramfs, then reboot.
+  when: common_kup_rf_config.rc != 0
+
+- name: Check the kernel config.txt names is on the boot partition
+  ansible.builtin.include_tasks: refresh-slot-check.yml
+  vars:
+    common_kup_rf_check_file: /boot/firmware/config.txt
+  when: not common_kup_rf_return.stat.exists
+
+- name: Remove the staged kernel and the test boot files
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      b=/boot/firmware
+      if grep -qx 'kernel={{ common_kernel_upgrade_image_name }}' "$b/config.txt"; then
+        rm -f "${b:?}/{{ common_kernel_upgrade_image_name_b }}" "${b:?}/{{ common_kernel_upgrade_initramfs_name_b }}"
+      else
+        rm -f "${b:?}/{{ common_kernel_upgrade_image_name }}" "${b:?}/{{ common_kernel_upgrade_initramfs_name }}"
+      fi
+      rm -f "${b:?}/{{ common_kernel_upgrade_tryboot_config }}" "${b:?}/{{ common_kernel_upgrade_refresh_cmdline }}" \
+        "${b:?}/{{ common_kernel_upgrade_refresh_next_config }}" "${b:?}/{{ common_kernel_upgrade_refresh_return_config }}"
+      sync
+  changed_when: true
+
+- name: Do not try this kernel again
+  ansible.builtin.lineinfile:
+    path: "{{ common_kernel_upgrade_refresh_failed }}"
+    line: "{{ common_kup_rf_restore_target }}"
+    create: true
+    mode: "0644"
+  when: common_kup_rf_record_failed | bool
+
+- name: Read the kernel that runs
+  ansible.builtin.command: uname -r
+  register: common_kup_rf_now
+  changed_when: false
+
+- name: Reboot into the Debian kernel again
+  ansible.builtin.include_tasks: refresh-reboot.yml
+  vars:
+    common_kup_reboot_mode: restore
+  when: "'+deb' not in common_kup_rf_now.stdout or common_kup_rf_now.stdout | trim == common_kup_rf_restore_target"
+
+- name: Forget the refresh
+  ansible.builtin.file:
+    path: "{{ common_kernel_upgrade_refresh_state }}"
+    state: absent

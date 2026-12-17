@@ -1,0 +1,9 @@
+---
+# One reboot of a refresh. common_kup_reboot_mode: hop (to the Raspberry Pi
+# kernel), trial (one boot of the new kernel, the firmware reverts to config.txt
+# on the next one) or restore (back to the Debian kernel config.txt names).
+- name: Reboot
+  ansible.builtin.reboot:
+    msg: "Rebooting to refresh the Debian kernel ({{ common_kup_reboot_mode }})"
+    reboot_command: "{{ \"reboot '0 tryboot'\" if common_kup_reboot_mode == 'trial' else 'reboot' }}"
+    reboot_timeout: "{{ common_kernel_upgrade_reboot_timeout }}"

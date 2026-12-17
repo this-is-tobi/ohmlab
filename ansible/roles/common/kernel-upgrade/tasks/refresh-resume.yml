@@ -1,0 +1,39 @@
+---
+# Undoes or finishes a refresh an earlier run left half way (see refresh-plan).
+# Changes nothing in check mode.
+- name: Resume a refresh
+  when: not ansible_check_mode
+  block:
+    - name: Go back to the old Debian kernel
+      ansible.builtin.include_tasks: refresh-restore.yml
+      vars:
+        common_kup_rf_restore_target: "{{ common_kup_rf_state_target }}"
+        # A refresh that stopped before its test boot did not try the kernel.
+        common_kup_rf_record_failed: "{{ common_kup_rf_state_phase == 'trial' }}"
+      when: common_kup_refresh_recover | bool
+
+    # The run that started the test boot may have been cut off before it checked
+    # the kernel: check it now, and go back to the old one when it is not fit.
+    - name: Keep the Debian kernel that runs
+      when: common_kup_refresh_finish | bool
+      block:
+        - name: Check the kernel that runs
+          ansible.builtin.include_tasks: refresh-verify.yml
+      rescue:
+        - name: Go back to the old Debian kernel
+          ansible.builtin.include_tasks: refresh-restore.yml
+          vars:
+            common_kup_rf_restore_target: "{{ common_kup_rf_state_target }}"
+            common_kup_rf_record_failed: true
+        - name: Stop, the kernel was not kept
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg | default('the kernel that runs is not fit to keep') }}: the old kernel is back"
+
+    - name: Commit the kernel that runs
+      ansible.builtin.include_tasks: refresh-commit.yml
+      when: common_kup_refresh_finish | bool
+
+    - name: Nothing is left to resume
+      ansible.builtin.set_fact:
+        common_kup_refresh_recover: false
+        common_kup_refresh_finish: false

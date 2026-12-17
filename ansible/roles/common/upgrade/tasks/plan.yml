@@ -26,11 +26,20 @@
   register: common_upgrade_reboot_file
   check_mode: false
 
+# A Raspberry Pi on the Debian kernel moves to a newer one the package installed.
+- name: Look for a newer Debian kernel to move to
+  ansible.builtin.include_role:
+    name: common/kernel-upgrade
+    tasks_from: refresh-plan
+
 - name: Count the packages and the pending reboot
   ansible.builtin.set_fact:
-    common_upgrade_warnings: "{{ common_upgrade_warnings | default([]) }}"
+    common_upgrade_warnings: >-
+      {{ (common_upgrade_warnings | default([])) + ([common_kup_refresh_warning] if common_kup_refresh_warning else []) }}
     common_upgrade_packages: "{{ common_upgrade_simulation.stdout_lines | select('match', '^Inst ') | list | length }}"
-    common_upgrade_reboot_pending: "{{ common_upgrade_reboot_file.stat.exists or (common_upgrade_force_reboot | bool) }}"
+    common_upgrade_reboot_pending: >-
+      {{ common_upgrade_reboot_file.stat.exists or (common_upgrade_force_reboot | bool)
+         or common_kup_refresh_target != '' or (common_kup_refresh_recover | bool) or (common_kup_refresh_finish | bool) }}
 
 - name: Decide whether there is anything to do
   ansible.builtin.set_fact:

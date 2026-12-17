@@ -2,6 +2,9 @@
 # A host outside the cluster (a gateway, a DNS or proxy box): no drain, but nothing
 # in front of the cluster is touched while the cluster is unhealthy, and what it
 # ran before the reboot must run after it.
+- name: Undo or finish a kernel refresh an earlier run left half way
+  ansible.builtin.include_tasks: kernel-resume.yml
+
 - name: Work out what upgrading this host involves
   ansible.builtin.include_tasks: plan.yml
 

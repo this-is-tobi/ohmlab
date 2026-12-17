@@ -7,7 +7,7 @@
 set -eu
 
 boot=/boot/firmware
-grep -qs '^kernel={{ common_kernel_upgrade_image_name }}' "$boot/config.txt" "$boot/tryboot.txt" || exit 0
+grep -qsE '{{ common_kernel_upgrade_image_regex }}' "$boot/config.txt" "$boot/tryboot.txt" || exit 0
 
 status=0
 for dtb in "$boot"/bcm27*.dtb; do

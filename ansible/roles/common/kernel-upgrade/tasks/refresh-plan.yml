@@ -1,0 +1,159 @@
+---
+# Works out whether a host on the Debian kernel has a newer one to move to, and
+# whether an earlier refresh was left half way. Changes nothing, also in check mode.
+# Facts: common_kup_refresh_target (version to move to, '' for none),
+# common_kup_refresh_warning (why a refresh was skipped), common_kup_refresh_recover
+# (an earlier refresh is to be undone), common_kup_refresh_finish (an earlier test
+# boot succeeded and is to be committed).
+- name: Read the kernel state
+  ansible.builtin.shell:  # noqa risky-shell-pipe
+    cmd: |
+      echo "running=$(uname -r)"
+      echo "kernel_lines=$(grep -E '^kernel=' /boot/firmware/config.txt 2>/dev/null | paste -sd'|' -)"
+      echo "initramfs_lines=$(grep -E '^initramfs ' /boot/firmware/config.txt 2>/dev/null | paste -sd'|' -)"
+      echo "cmdline_lines=$(grep -c '^cmdline=' /boot/firmware/config.txt 2>/dev/null || true)"
+      echo "depends=$(dpkg-query -W -f='${Depends}' {{ common_kernel_upgrade_package }} 2>/dev/null || true)"
+      echo "failed=$(cat {{ common_kernel_upgrade_refresh_failed }} 2>/dev/null | paste -sd' ' -)"
+      echo "state=$(cat {{ common_kernel_upgrade_refresh_state }} 2>/dev/null | paste -sd' ' -)"
+  register: common_kup_rf_read
+  changed_when: false
+  check_mode: false
+
+- name: Work out what is configured
+  ansible.builtin.set_fact:
+    common_kup_rf_running: "{{ common_kup_rf_read.stdout | regex_findall('(?m)^running=(.*)$') | first }}"
+    common_kup_rf_kernel_lines: "{{ ((common_kup_rf_read.stdout | regex_findall('(?m)^kernel_lines=(.*)$') | first) | split('|')) | reject('equalto', '') | list }}"
+    common_kup_rf_initramfs_lines: "{{ ((common_kup_rf_read.stdout | regex_findall('(?m)^initramfs_lines=(.*)$') | first) | split('|')) | reject('equalto', '') | list }}"
+    common_kup_rf_cmdline_lines: "{{ (common_kup_rf_read.stdout | regex_findall('(?m)^cmdline_lines=(.*)$') | first | default('0')) | int }}"
+    common_kup_rf_candidate: "{{ (common_kup_rf_read.stdout | regex_findall('(?m)^depends=(.*)$') | first) | regex_findall('linux-image-([^ ,(]+)') | first | default('') }}"
+    common_kup_rf_failed: "{{ ((common_kup_rf_read.stdout | regex_findall('(?m)^failed=(.*)$') | first) | split(' ')) | reject('equalto', '') | list }}"
+    common_kup_rf_state: "{{ common_kup_rf_read.stdout | regex_findall('(?m)^state=(.*)$') | first }}"
+
+- name: Work out which slot boots and what an earlier refresh was doing
+  ansible.builtin.set_fact:
+    common_kup_rf_slot: >-
+      {{ 'a' if (common_kup_rf_kernel_lines | length == 1 and common_kup_rf_initramfs_lines | length == 1
+                 and common_kup_rf_kernel_lines[0] == 'kernel=' ~ common_kernel_upgrade_image_name
+                 and common_kup_rf_initramfs_lines[0] == 'initramfs ' ~ common_kernel_upgrade_initramfs_name ~ ' followkernel')
+         else ('b' if (common_kup_rf_kernel_lines | length == 1 and common_kup_rf_initramfs_lines | length == 1
+                       and common_kup_rf_kernel_lines[0] == 'kernel=' ~ common_kernel_upgrade_image_name_b
+                       and common_kup_rf_initramfs_lines[0] == 'initramfs ' ~ common_kernel_upgrade_initramfs_name_b ~ ' followkernel')
+               else 'none') }}
+    common_kup_rf_state_target: "{{ common_kup_rf_state | regex_findall('target=([^ ]+)') | first | default('') }}"
+    common_kup_rf_state_phase: "{{ common_kup_rf_state | regex_findall('phase=([^ ]+)') | first | default('') }}"
+    common_kup_rf_debian: "{{ '+deb' in common_kup_rf_running }}"
+
+- name: Say what is left of an earlier refresh
+  ansible.builtin.set_fact:
+    # A test boot that is running and not known to have failed is finished; any
+    # other refresh left on record is undone.
+    common_kup_refresh_finish: "{{ common_kup_rf_state_target != '' and common_kup_rf_running == common_kup_rf_state_target and common_kup_rf_state_target not in common_kup_rf_failed }}"
+    common_kup_refresh_recover: "{{ common_kup_rf_state_target != '' and not (common_kup_rf_running == common_kup_rf_state_target and common_kup_rf_state_target not in common_kup_rf_failed) }}"
+    common_kup_refresh_target: ""
+    common_kup_refresh_warning: ""
+
+- name: Warn about a boot configuration this role does not manage
+  ansible.builtin.set_fact:
+    common_kup_refresh_warning: "config.txt does not name exactly one Debian kernel and its initramfs ({{ common_kup_rf_kernel_lines | join(', ') }}), the kernel is not refreshed"
+  when:
+    - common_kernel_upgrade_refresh | bool
+    - common_kup_rf_debian | bool
+    - common_kup_rf_state_target == ''
+    - common_kup_rf_slot == 'none'
+    - common_kup_rf_kernel_lines | length > 0
+
+- name: Warn about a command line the test boot could not replace
+  ansible.builtin.set_fact:
+    common_kup_refresh_warning: "config.txt sets cmdline=: the test boot would not get its own command line, the kernel is not refreshed"
+  when:
+    - common_kernel_upgrade_refresh | bool
+    - common_kup_rf_debian | bool
+    - common_kup_rf_state_target == ''
+    - common_kup_rf_slot != 'none'
+    - common_kup_rf_cmdline_lines | int > 0
+
+- name: Look for a newer Debian kernel
+  when:
+    - common_kernel_upgrade_refresh | bool
+    - common_kup_rf_debian | bool
+    - common_kup_rf_state_target == ''
+    - common_kup_rf_slot != 'none'
+    - common_kup_rf_candidate != ''
+    - common_kup_rf_candidate != common_kup_rf_running
+    - common_kup_rf_cmdline_lines | int == 0
+  block:
+    - name: Compare it with the running kernel
+      ansible.builtin.command: dpkg --compare-versions "{{ common_kup_rf_candidate }}" gt "{{ common_kup_rf_running }}"
+      register: common_kup_rf_newer
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Look at what the refresh needs
+      ansible.builtin.shell:  # noqa risky-shell-pipe
+        cmd: |
+          b=/boot/firmware
+          echo "backup=$(test -f $b/config.txt.rpi-backup && echo yes || echo no)"
+          echo "kernel=$(test -f /boot/vmlinuz-{{ common_kup_rf_candidate }} && stat -c %s /boot/vmlinuz-{{ common_kup_rf_candidate }} || echo 0)"
+          echo "initrd=$(test -f /boot/initrd.img-{{ common_kup_rf_candidate }} && stat -c %s /boot/initrd.img-{{ common_kup_rf_candidate }} || echo 0)"
+          echo "free_kb=$(df -Pk $b | awk 'NR==2{print $4}')"
+          echo "slot_bytes=$(cat {{ '$b/' ~ (common_kernel_upgrade_image_name_b if common_kup_rf_slot == 'a' else common_kernel_upgrade_image_name) }} {{ '$b/' ~ (common_kernel_upgrade_initramfs_name_b if common_kup_rf_slot == 'a' else common_kernel_upgrade_initramfs_name) }} 2>/dev/null | wc -c)"
+          rb=$b/config.txt.rpi-backup
+          k=$(sed -n 's/^kernel=//p' $rb 2>/dev/null | tail -1)
+          k=${k:-kernel8.img}
+          i=$(sed -n 's/^initramfs \([^ ]*\).*/\1/p' $rb 2>/dev/null | tail -1)
+          hop=yes
+          test -f "$b/$k" || hop=no
+          if [ -n "$i" ]; then test -f "$b/$i" || hop=no
+          elif grep -q '^auto_initramfs=1' $rb 2>/dev/null; then test -f "$b/initramfs8" || hop=no; fi
+          echo "hop=$hop"
+          missing=""
+          for m in {{ common_kernel_upgrade_required_initramfs_modules | join(' ') }}; do
+            lsinitramfs /boot/initrd.img-{{ common_kup_rf_candidate }} 2>/dev/null | grep -qE "/${m}\.ko(\.[a-z]+)?$" || missing="$missing $m"
+          done
+          echo "missing=$missing"
+      register: common_kup_rf_needs
+      changed_when: false
+      check_mode: false
+      when: common_kup_rf_newer.rc == 0
+
+    - name: Decide whether to move to it
+      ansible.builtin.set_fact:
+        common_kup_rf_n: >-
+          {{ {
+            'hop': common_kup_rf_needs.stdout | regex_findall('(?m)^hop=(.*)$') | first,
+            'backup': common_kup_rf_needs.stdout | regex_findall('(?m)^backup=(.*)$') | first,
+            'kernel': (common_kup_rf_needs.stdout | regex_findall('(?m)^kernel=(.*)$') | first) | int,
+            'initrd': (common_kup_rf_needs.stdout | regex_findall('(?m)^initrd=(.*)$') | first) | int,
+            'free_kb': (common_kup_rf_needs.stdout | regex_findall('(?m)^free_kb=(.*)$') | first) | int,
+            'slot_bytes': (common_kup_rf_needs.stdout | regex_findall('(?m)^slot_bytes=(.*)$') | first) | int,
+            'missing': (common_kup_rf_needs.stdout | regex_findall('(?m)^missing=(.*)$') | first) | trim
+          } }}
+      when: common_kup_rf_newer.rc == 0
+
+    - name: Set the target, or say why not
+      when: common_kup_rf_newer.rc == 0
+      vars:
+        need_kb: "{{ ((common_kup_rf_n.kernel | int // 2 + common_kup_rf_n.initrd | int) // 1024) + (common_kernel_upgrade_refresh_margin_kb | int) }}"
+        have_kb: "{{ (common_kup_rf_n.free_kb | int) + ((common_kup_rf_n.slot_bytes | int) // 1024) }}"
+        common_kup_rf_ok: >-
+          {{ common_kup_rf_candidate not in common_kup_rf_failed and common_kup_rf_n.backup == 'yes' and common_kup_rf_n.hop == 'yes'
+             and common_kup_rf_n.kernel | int > 0 and common_kup_rf_n.initrd | int > 0
+             and common_kup_rf_n.missing == '' and have_kb | int >= need_kb | int }}
+      ansible.builtin.set_fact:
+        common_kup_refresh_target: "{{ common_kup_rf_candidate if common_kup_rf_ok else '' }}"
+        common_kup_refresh_warning: >-
+          {{ [
+            ('Debian kernel ' ~ common_kup_rf_candidate ~ ' failed its test boot before and is not tried again')
+              if common_kup_rf_candidate in common_kup_rf_failed else '',
+            ('no config.txt.rpi-backup to hop through the Raspberry Pi kernel with, Debian kernel ' ~ common_kup_rf_candidate ~ ' is not installed')
+              if common_kup_rf_n.backup != 'yes' else '',
+            ('the Raspberry Pi kernel files config.txt.rpi-backup boots are missing from /boot/firmware, Debian kernel ' ~ common_kup_rf_candidate ~ ' is not installed')
+              if common_kup_rf_n.hop != 'yes' else '',
+            ('Debian kernel ' ~ common_kup_rf_candidate ~ ' has no kernel or initramfs under /boot, it is not installed')
+              if common_kup_rf_n.kernel | int == 0 or common_kup_rf_n.initrd | int == 0 else '',
+            ('the initramfs of Debian kernel ' ~ common_kup_rf_candidate ~ ' lacks the boot module(s) ' ~ common_kup_rf_n.missing ~ ', it is not installed')
+              if common_kup_rf_n.missing != '' else '',
+            ('not enough space on /boot/firmware for Debian kernel ' ~ common_kup_rf_candidate ~ ' (' ~ need_kb ~ ' KiB needed, ' ~ have_kb ~ ' free), it is not installed')
+              if have_kb | int < need_kb | int else ''
+          ] | select | first | default('') }}

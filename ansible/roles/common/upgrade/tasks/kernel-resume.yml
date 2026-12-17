@@ -1,0 +1,16 @@
+---
+# Undoes or finishes a kernel refresh an earlier run left half way. Runs before the
+# health gates: a node left on the Raspberry Pi kernel is out of the cluster and
+# would fail them, so only putting it back lets the run go on.
+- name: Look for a kernel refresh left half way
+  ansible.builtin.include_role:
+    name: common/kernel-upgrade
+    tasks_from: refresh-plan
+
+- name: Undo or finish it
+  ansible.builtin.include_role:
+    name: common/kernel-upgrade
+    tasks_from: refresh-resume
+  vars:
+    common_kernel_upgrade_reboot_timeout: "{{ common_upgrade_reboot_timeout }}"
+  when: (common_kup_refresh_recover | bool) or (common_kup_refresh_finish | bool)
