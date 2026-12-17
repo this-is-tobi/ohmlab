@@ -11,6 +11,15 @@
 # Phase 0 — Detect current state
 # ============================================================
 
+# A kernel refresh an earlier run left half way is undone or finished first: the
+# boot files below are not to be touched while one is on record.
+- name: Look for a kernel refresh left half way
+  ansible.builtin.include_tasks: refresh-plan.yml
+
+- name: Undo or finish it
+  ansible.builtin.include_tasks: refresh-resume.yml
+  when: (common_kup_refresh_recover | bool) or (common_kup_refresh_finish | bool)
+
 - name: Get current kernel version
   ansible.builtin.command: uname -r
   register: common_kup_current_kernel
@@ -32,7 +41,7 @@
 
 - name: Check if Debian kernel is committed in config.txt
   ansible.builtin.shell:
-    cmd: "grep -c '{{ common_kernel_upgrade_image_name }}' /boot/firmware/config.txt || true"
+    cmd: "grep -cE '{{ common_kernel_upgrade_image_regex }}' /boot/firmware/config.txt || true"
   register: common_kup_config_committed
   changed_when: false
   when: common_kup_is_debian | bool
@@ -296,4 +305,9 @@
       ansible.builtin.file:
         path: "/boot/firmware/{{ common_kernel_upgrade_tryboot_config }}"
         state: absent
+      when: common_kernel_upgrade_commit | bool
+
+    # The Debian kernel is now what config.txt boots: keep k3s off any other one.
+    - name: Keep k3s off any kernel but the Debian one
+      ansible.builtin.include_tasks: dtb.yml
       when: common_kernel_upgrade_commit | bool

@@ -1,0 +1,129 @@
+---
+# Moves a host from the Debian kernel it runs to the newer one the package
+# installed, never leaving it without a kernel that boots:
+#   1. stage the new kernel in the free slot next to the running one, with a
+#      boot config (tryboot.txt) that names it;
+#   2. hop: boot the Raspberry Pi kernel, the only one that can ask the firmware
+#      for a test boot (the Debian kernel has no tryboot support);
+#   3. test boot: from there reboot once with '0 tryboot', so the firmware reads
+#      tryboot.txt for that boot only. A kernel that does not come up falls back to
+#      config.txt, the Raspberry Pi kernel, and step 5 puts the old kernel back;
+#   4. commit: config.txt names the new slot, the old slot is removed.
+#   5. on any failure, restore config.txt and boot the old kernel again.
+# A run that stops in between is undone or finished by the next one (refresh-resume).
+# Needs common_kup_refresh_target and common_kup_rf_slot from refresh-plan.
+- name: Refresh the Debian kernel
+  vars:
+    common_kup_rf_new_kernel: "{{ common_kernel_upgrade_image_name_b if common_kup_rf_slot == 'a' else common_kernel_upgrade_image_name }}"
+    common_kup_rf_new_initramfs: "{{ common_kernel_upgrade_initramfs_name_b if common_kup_rf_slot == 'a' else common_kernel_upgrade_initramfs_name }}"
+  block:
+    - name: Start from the first phase
+      ansible.builtin.set_fact:
+        common_kup_rf_phase: hop
+
+    - name: Create the directory the refresh keeps its state in
+      ansible.builtin.file:
+        path: "{{ common_kernel_upgrade_refresh_state | dirname }}"
+        state: directory
+        mode: "0755"
+
+    - name: Write down that a refresh is under way
+      ansible.builtin.copy:
+        content: |
+          target={{ common_kup_refresh_target }}
+          phase=hop
+        dest: "{{ common_kernel_upgrade_refresh_state }}"
+        mode: "0644"
+
+    - name: Stage the new kernel next to the running one
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          b=/boot/firmware
+          rm -f "${b:?}/{{ common_kup_rf_new_kernel }}" "${b:?}/{{ common_kup_rf_new_initramfs }}"
+          gzip -9 -c /boot/vmlinuz-{{ common_kup_refresh_target }} > "$b/{{ common_kup_rf_new_kernel }}"
+          cp /boot/initrd.img-{{ common_kup_refresh_target }} "$b/{{ common_kup_rf_new_initramfs }}"
+          cp "$b/config.txt" "$b/{{ common_kernel_upgrade_refresh_return_config }}"
+          awk -v k="{{ common_kup_rf_new_kernel }}" -v i="{{ common_kup_rf_new_initramfs }}" \
+            '/^kernel=/ { print "kernel=" k; next } /^initramfs / { print "initramfs " i " followkernel"; next } { print }' \
+            "$b/config.txt" > "$b/{{ common_kernel_upgrade_refresh_next_config }}"
+          awk '{ print } /^kernel=/ { print "cmdline={{ common_kernel_upgrade_refresh_cmdline }}" }' \
+            "$b/{{ common_kernel_upgrade_refresh_next_config }}" > "$b/{{ common_kernel_upgrade_tryboot_config }}"
+          printf '%s %s\n' "$(cat "$b/cmdline.txt")" "{{ common_kernel_upgrade_refresh_cmdline_extra }}" > "$b/{{ common_kernel_upgrade_refresh_cmdline }}"
+          sync
+      changed_when: true
+
+    - name: Boot the Raspberry Pi kernel
+      ansible.builtin.copy:
+        src: /boot/firmware/config.txt.rpi-backup
+        dest: /boot/firmware/config.txt
+        remote_src: true
+        mode: "0755"
+
+    - name: Reboot onto the Raspberry Pi kernel
+      ansible.builtin.include_tasks: refresh-reboot.yml
+      vars:
+        common_kup_reboot_mode: hop
+
+    - name: Read the kernel after the hop
+      ansible.builtin.command: uname -r
+      register: common_kup_rf_hop_kernel
+      changed_when: false
+
+    - name: Stop if the hop did not leave the Debian kernel
+      ansible.builtin.assert:
+        that: "'+deb' not in common_kup_rf_hop_kernel.stdout"
+        fail_msg: "{{ inventory_hostname }} still runs {{ common_kup_rf_hop_kernel.stdout }} after the hop to the Raspberry Pi kernel"
+
+    - name: Write down that the test boot is next
+      ansible.builtin.copy:
+        content: |
+          target={{ common_kup_refresh_target }}
+          phase=trial
+        dest: "{{ common_kernel_upgrade_refresh_state }}"
+        mode: "0644"
+
+    - name: Remember that the test boot was attempted
+      ansible.builtin.set_fact:
+        common_kup_rf_phase: trial
+
+    - name: Test boot the new kernel
+      ansible.builtin.include_tasks: refresh-reboot.yml
+      vars:
+        common_kup_reboot_mode: trial
+
+    - name: Read the kernel after the test boot
+      ansible.builtin.command: uname -r
+      register: common_kup_rf_trial_kernel
+      changed_when: false
+
+    - name: Stop if the new kernel did not come up
+      ansible.builtin.assert:
+        that: common_kup_rf_trial_kernel.stdout | trim == common_kup_refresh_target
+        fail_msg: >-
+          Debian kernel {{ common_kup_refresh_target }} failed its test boot:
+          {{ inventory_hostname }} came back on {{ common_kup_rf_trial_kernel.stdout }}
+
+    - name: Check the new kernel is fit to keep
+      ansible.builtin.include_tasks: refresh-verify.yml
+
+    - name: Keep the new kernel
+      ansible.builtin.include_tasks: refresh-commit.yml
+
+    - name: Remember what was refreshed
+      ansible.builtin.set_fact:
+        common_kup_refresh_done: "{{ common_kup_refresh_target }}"
+        common_kup_refresh_target: ""
+
+  rescue:
+    - name: Put the old kernel back
+      ansible.builtin.include_tasks: refresh-restore.yml
+      vars:
+        common_kup_rf_restore_target: "{{ common_kup_refresh_target }}"
+        common_kup_rf_record_failed: "{{ common_kup_rf_phase | default('hop') == 'trial' }}"
+
+    - name: Stop, the kernel was not refreshed
+      ansible.builtin.fail:
+        msg: >-
+          {{ inventory_hostname }} was not moved to Debian kernel {{ common_kup_refresh_target }} and runs its old kernel again:
+          {{ ansible_failed_result.msg | default('see the failed task above') }}

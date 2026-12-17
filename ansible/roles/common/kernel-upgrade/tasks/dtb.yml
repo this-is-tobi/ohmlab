@@ -1,9 +1,10 @@
 ---
 # Keeps the memory cgroup of a host that boots the Debian kernel on a Raspberry Pi,
-# whatever later rewrites its device tree. Does nothing on any other host.
+# whatever later rewrites its device tree, and keeps k3s from starting on any other
+# kernel. Does nothing on any other host.
 - name: Check whether this host boots the Debian kernel
   ansible.builtin.command:
-    cmd: grep -qs '^kernel={{ common_kernel_upgrade_image_name }}' /boot/firmware/config.txt /boot/firmware/tryboot.txt
+    cmd: grep -qsE '{{ common_kernel_upgrade_image_regex }}' /boot/firmware/config.txt /boot/firmware/tryboot.txt
   register: common_kup_dtb_debian
   changed_when: false
   failed_when: false
@@ -56,3 +57,52 @@
         cmd: /usr/local/sbin/ohmlab-dtb
       register: common_kup_dtb_fix
       changed_when: common_kup_dtb_fix.stdout | length > 0
+
+- name: Check whether config.txt boots the Debian kernel
+  ansible.builtin.command:
+    cmd: grep -qsE '{{ common_kernel_upgrade_image_regex }}' /boot/firmware/config.txt
+  register: common_kup_dtb_committed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# Cilium does not run on the Raspberry Pi kernel (39-bit address space): a node
+# that falls back to it during a kernel refresh must stay out of the cluster.
+- name: Keep k3s off any kernel but the Debian one
+  when: common_kup_dtb_committed.rc == 0
+  block:
+    - name: Look for the k3s units
+      ansible.builtin.stat:
+        path: "/etc/systemd/system/{{ item }}.service"
+      loop:
+        - k3s
+        - k3s-agent
+      register: common_kup_dtb_units
+
+    - name: Create the drop-in directories
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ item.item }}.service.d"
+        state: directory
+        mode: "0755"
+      loop: "{{ common_kup_dtb_units.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.stat.exists
+
+    - name: Only start k3s on a Debian kernel
+      ansible.builtin.copy:
+        content: |
+          [Unit]
+          ConditionKernelVersion=*+deb*
+        dest: "/etc/systemd/system/{{ item.item }}.service.d/ohmlab-debian-kernel.conf"
+        mode: "0644"
+      loop: "{{ common_kup_dtb_units.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.stat.exists
+      register: common_kup_dtb_guard
+
+    - name: Reload systemd after a new drop-in
+      ansible.builtin.command: systemctl daemon-reload  # noqa command-instead-of-module
+      changed_when: true
+      when: common_kup_dtb_guard.changed

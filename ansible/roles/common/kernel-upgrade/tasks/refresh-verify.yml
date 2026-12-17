@@ -1,0 +1,16 @@
+---
+# Checks the kernel that runs is fit to keep: the data disk, which the kernel's own
+# drivers bring up, is mounted. Fails with the reason.
+- name: Check the data disk is there on the new kernel
+  ansible.builtin.command: findmnt --mountpoint /storage01
+  changed_when: false
+  register: common_kup_rf_storage
+  failed_when: false
+  when: additional_disk | default(false) | bool
+
+- name: Stop if the new kernel left the data disk unmounted
+  ansible.builtin.fail:
+    msg: "Debian kernel {{ common_kup_refresh_target | default(common_kup_rf_state_target) }} failed its test boot: /storage01 is not mounted on {{ inventory_hostname }}"
+  when:
+    - additional_disk | default(false) | bool
+    - common_kup_rf_storage.rc != 0

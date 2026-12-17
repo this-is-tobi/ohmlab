@@ -6,8 +6,22 @@
   changed_when: false
   when: common_upgrade_reboot_pending | default(false) | bool
 
+# The same reboots that apply the other updates: the host hops through the
+# Raspberry Pi kernel to test boot the new Debian kernel, and ends on it.
+- name: Move to the new Debian kernel
+  ansible.builtin.include_role:
+    name: common/kernel-upgrade
+    tasks_from: refresh
+  vars:
+    common_kernel_upgrade_reboot_timeout: "{{ common_upgrade_reboot_timeout }}"
+  when:
+    - common_upgrade_reboot_pending | default(false) | bool
+    - common_kup_refresh_target | default('') != ''
+
 - name: Reboot when the system asks for it
   ansible.builtin.reboot:
     msg: Rebooting to apply system updates
     reboot_timeout: "{{ common_upgrade_reboot_timeout }}"
-  when: common_upgrade_reboot_pending | default(false) | bool
+  when:
+    - common_upgrade_reboot_pending | default(false) | bool
+    - common_kup_refresh_done | default('') == ''

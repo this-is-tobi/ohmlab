@@ -5,6 +5,9 @@
     name: common/kernel-upgrade
     tasks_from: dtb
 
+- name: Undo or finish a kernel refresh an earlier run left half way
+  ansible.builtin.include_tasks: kernel-resume.yml
+
 # apt runs as an async job polled over short ssh calls: a dist-upgrade on a slow
 # disk outlives any single connection, and the kernel packages alone can take
 # minutes. Config files the admin edited are kept.
@@ -24,6 +27,14 @@
     path: /var/run/reboot-required
   register: common_upgrade_reboot_file
 
+# The upgrade may have installed a newer Debian kernel.
+- name: Look for a newer Debian kernel to move to
+  ansible.builtin.include_role:
+    name: common/kernel-upgrade
+    tasks_from: refresh-plan
+
 - name: Remember whether a reboot is needed
   ansible.builtin.set_fact:
-    common_upgrade_reboot_pending: "{{ common_upgrade_reboot_file.stat.exists or (common_upgrade_force_reboot | bool) }}"
+    common_upgrade_reboot_pending: "{{ common_upgrade_reboot_file.stat.exists or (common_upgrade_force_reboot | bool) or common_kup_refresh_target != '' }}"
+    common_upgrade_warnings: >-
+      {{ ((common_upgrade_warnings | default([])) + ([common_kup_refresh_warning] if common_kup_refresh_warning else [])) | unique | list }}

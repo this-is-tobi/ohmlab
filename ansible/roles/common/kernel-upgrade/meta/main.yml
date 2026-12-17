@@ -4,7 +4,7 @@ galaxy_info:
   license: MIT
   role_name: kernel_upgrade
   namespace: common
-  description: Upgrade Raspberry Pi to the Debian arm64 kernel (52-bit VA) via tryboot.
+  description: Move a Raspberry Pi to the Debian arm64 kernel (52-bit VA), and keep it on the newest one, with a test boot first.
   min_ansible_version: "2.15"
   platforms:
     - name: Debian

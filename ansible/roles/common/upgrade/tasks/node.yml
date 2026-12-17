@@ -3,6 +3,9 @@
 # cordoned until it is Ready and marked until its own pods are too, so a rerun
 # picks it up where it stopped; after that only the cluster-level waits are left,
 # which a rerun repeats on its own through the health gates.
+- name: Undo or finish a kernel refresh an earlier run left half way
+  ansible.builtin.include_tasks: kernel-resume.yml
+
 - name: Pick the control-plane host
   ansible.builtin.include_tasks: ctl.yml
 
