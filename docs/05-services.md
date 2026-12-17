@@ -54,6 +54,13 @@ The metrics dashboard shows how CrowdSec behaves. Who attacks, from where and wi
 
 Whoever can edit a Grafana dashboard can run any `SELECT` the role may, so the role's grants are the limit of what they can read. The connection is encrypted but the server's certificate is not checked (`crowdsecDatasource.sslMode`), like Grafana's connection to its own database.
 
+#### Watching the gateway's CrowdSec
+
+The gateway's engine and firewall bouncer can be scraped from the cluster, which adds the "CrowdSec gateway" dashboard (bouncer and engine state, banned addresses, packets dropped against processed, the host logs it reads) and alerts for an engine or bouncer that stops answering, a bouncer holding no banned address, and a blocklist pull older than 6 hours. Without it, a bouncer that stopped would leave the gateway open and nothing would say so. It is off by default and takes two steps:
+
+1. In the gateway inventory, set `crowdsec.metrics: true` and run the `crowdsec` role. The engine's metrics are published on the gateway's address at `:6060` and the bouncer's at `:60601`. The endpoints have no authentication, so they are as reachable as the HAProxy stats page: keep them on the LAN. The role recreates the engine container once and restarts the bouncer.
+2. In the `crowdsec` values, set `monitoring.gatewayScrape` with `enabled: true` and the targets, for example `engineTargets: ["192.168.1.99:6060"]` and `bouncerTargets: ["192.168.1.99:60601"]`. Prometheus then scrapes them through ScrapeConfigs. The engine's series are renamed `cs_gateway_*`, so the in-cluster dashboard and alerts never count them.
+
 ### Access
 
 Gateway web interface services are deployed and accessible for admin purpose, they are available on local network at :

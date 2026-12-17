@@ -15,6 +15,9 @@ services:
       - ./whitelist.yaml:/etc/crowdsec/postoverflows/s01-whitelist/custom-whitelist.yaml:ro
     ports:
       - "127.0.0.1:8080:8080"
+{% if crowdsec.metrics | default(gateway_crowdsec_default_metrics) %}
+      - "{{ gatewayIp }}:{{ gateway_crowdsec_engine_metrics_port }}:6060"
+{% endif %}
     security_opt:
       - no-new-privileges:true
     deploy:

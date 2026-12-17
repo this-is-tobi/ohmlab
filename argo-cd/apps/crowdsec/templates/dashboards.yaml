@@ -1,10 +1,13 @@
 {{- if .Values.monitoring.dashboards.enabled }}
 {{- /* One ConfigMap per dashboards/*.json, picked up by Grafana's sidecar
        from any namespace; the folder comes from the grafana_folder
-       annotation. The activity dashboard reads the CrowdSec database through
-       Grafana's data source on it, so it follows grafanaReader. */}}
+       annotation. Two dashboards only render with what they read: the
+       activity one needs Grafana's data source on the CrowdSec database
+       (grafanaReader), the gateway one the scrape of the gateway host
+       (monitoring.gatewayScrape). */}}
+{{- $optional := dict "crowdsec-activity.json" $.Values.grafanaReader.enabled "crowdsec-gateway.json" $.Values.monitoring.gatewayScrape.enabled }}
 {{- range $path, $_ := .Files.Glob "dashboards/*.json" }}
-{{- if or (ne (base $path) "crowdsec-activity.json") $.Values.grafanaReader.enabled }}
+{{- if or (not (hasKey $optional (base $path))) (get $optional (base $path)) }}
 ---
 apiVersion: v1
 kind: ConfigMap

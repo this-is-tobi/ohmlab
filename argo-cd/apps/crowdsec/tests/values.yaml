@@ -1,0 +1,15 @@
+# Values for scripts/ci/test-prometheus-rules.sh: the gateway alerts only render
+# with the gateway scrape on. The Vault settings and targets are placeholders;
+# nothing here is deployed.
+global:
+  ohmlab:
+    vault:
+      mount: ohmlab
+      pathPrefix: platforms/production/core
+monitoring:
+  gatewayScrape:
+    enabled: true
+    engineTargets:
+    - gateway.test:6060
+    bouncerTargets:
+    - gateway.test:60601

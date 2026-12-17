@@ -584,6 +584,17 @@ monitoring:
   dashboards:
     enabled: true
     folder: Services
+  # Scrape a CrowdSec engine and firewall bouncer that run outside the cluster
+  # (the gateway host) and add their dashboard and alerts. Targets are
+  # host:port of the metrics endpoints the gateway publishes. The engine's
+  # series are renamed cs_gateway_* so the in-cluster panels and alerts never
+  # count them.
+  gatewayScrape:
+    enabled: false
+    interval: 60s
+    sampleLimit: 1000
+    engineTargets: []
+    bouncerTargets: []
 
 # Zero-trust NetworkPolicy for this namespace (templates/networkpolicy.yaml).
 # Disabled by default — real rules live in the instance override.
