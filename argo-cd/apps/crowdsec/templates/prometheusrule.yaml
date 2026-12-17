@@ -4,6 +4,8 @@
 # "an attack was detected"; this covers "the detector itself went blind".
 {{- $ns := .Release.Namespace }}
 {{- $agentUp := printf "kube_deployment_status_replicas_available{namespace=%q, deployment=\"%s-agent\"}" $ns .Release.Name }}
+{{- $lapiUp := printf "kube_deployment_status_replicas_available{namespace=%q, deployment=\"%s-lapi\"}" $ns .Release.Name }}
+{{- $lapiPod := printf "%s-lapi-.*" .Release.Name }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -71,4 +73,45 @@ spec:
           its alerts can't be pushed either. If the agent logs "machine not
           found", delete the agent pod so a new one registers; otherwise
           check the agent -> LAPI network path.
+  - name: crowdsec.enforcement
+    rules:
+    - alert: CrowdsecBouncerNotPolling
+      # Every Traefik bouncer pulls the decision stream, so zero polls from
+      # all of them means bans are not enforced anywhere.
+      expr: |
+        (sum(increase(cs_lapi_bouncer_requests_total{namespace="{{ $ns }}"}[30m])) or vector(0)) == 0
+        and on() {{ $lapiUp }} > 0
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: No bouncer has fetched the CrowdSec decisions for 45m
+        description: >-
+          LAPI is up but nothing asks it for decisions, so the bans it holds
+          are not enforced. Check the Traefik bouncer plugin and its path to
+          LAPI.
+    - alert: CrowdsecCapiPullStale
+      # LAPI pulls the community blocklist about every 2 hours. A fresh LAPI
+      # reports 0 until its first pull, which is not stale.
+      expr: |
+        (time() - cs_capi_last_pull_timestamp{namespace="{{ $ns }}", pod=~"{{ $lapiPod }}"}) > 21600
+        and cs_capi_last_pull_timestamp{namespace="{{ $ns }}", pod=~"{{ $lapiPod }}"} > 0
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: CrowdSec has not refreshed the community blocklist for 6h
+        description: >-
+          Local detection and the lists already loaded keep working, but the
+          community blocklist ages. Check LAPI's egress to the Central API.
+    - alert: CrowdsecDecisionsDropped
+      expr: sum(increase(cs_postoverflow_dropped_total{namespace="{{ $ns }}"}[15m])) > 0
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: CrowdSec is dropping decisions after an overflow
+        description: >-
+          The post-overflow queue is full, so detections are not turned into
+          alerts or bans. Look at the agent and LAPI load.
 {{- end }}
