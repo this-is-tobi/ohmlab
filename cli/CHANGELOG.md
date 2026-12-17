@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.7](https://github.com/this-is-tobi/ohmlab/compare/v0.11.6...v0.11.7) (2026-12-17)
+
+
+### Bug Fixes
+
+* **ansible:** uncordon a node as soon as it is ready during the os upgrade ([138bbac](https://github.com/this-is-tobi/ohmlab/commit/138bbac21c74a85da76544b114abf353c0762d45))
+
 ## [0.11.6](https://github.com/this-is-tobi/ohmlab/compare/v0.11.5...v0.11.6) (2026-12-16)
 
 
