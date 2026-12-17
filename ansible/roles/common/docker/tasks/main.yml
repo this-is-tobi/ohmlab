@@ -92,3 +92,6 @@
     name: docker
     state: started
     enabled: true
+
+- name: Make container memory limits enforceable
+  ansible.builtin.include_tasks: memory-cgroup.yml
