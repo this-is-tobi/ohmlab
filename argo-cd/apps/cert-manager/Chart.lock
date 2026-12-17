@@ -1,12 +1,12 @@
 dependencies:
 - name: cert-manager
   repository: https://charts.jetstack.io
-  version: v1.21.3
+  version: v1.21.4
 - name: scaleway-certmanager-webhook
   repository: https://helm.scw.cloud
   version: 0.4.3
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.1
-digest: sha256:1db658c4f715ae4c05d1df12fa1dbdb1e90fee151f5197f34db9635628632093
-generated: "2026-12-05T08:01:45.825560171Z"
+digest: sha256:261f49c917f6a3971f9cabcb20cec3e587b63d6c95c29037c4b26cc6712081c0
+generated: "2026-12-17T16:12:03.994326101Z"
