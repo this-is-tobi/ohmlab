@@ -583,7 +583,7 @@ monitoring:
     enabled: true
   dashboards:
     enabled: true
-    folder: Services
+    folder: Security
   # Scrape a CrowdSec engine and firewall bouncer that run outside the cluster
   # (the gateway host) and add their dashboard and alerts. Targets are
   # host:port of the metrics endpoints the gateway publishes. The engine's
