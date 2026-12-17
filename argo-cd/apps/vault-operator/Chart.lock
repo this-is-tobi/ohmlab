@@ -7,6 +7,6 @@ dependencies:
   version: 1.6.2
 - name: backup-utils
   repository: oci://ghcr.io/this-is-tobi/charts
-  version: 2.6.4
-digest: sha256:7063e7eb537cfc8d98a1be2500ebe19fa7de7414e4e126012cb3ae52b0593827
-generated: "2026-12-06T10:24:40.159125942Z"
+  version: 2.6.5
+digest: sha256:b1ee3cb8c10a58f78e34af53cba5142f7e7d38778440d284b4c963570e97cf1b
+generated: "2026-12-17T23:10:17.226487407Z"
