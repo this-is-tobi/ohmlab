@@ -1,4 +1,9 @@
 {{- $re := `^(docker\.io/)?rancher/k3s-upgrade[:@]` }}
+{{- $falcoRe := `^docker\.io/falcosecurity/falco[:@]` }}
+{{- /* What a pod of the falco exceptions must still look like: Falco's own
+       images, none of the host namespaces, the host paths the chart mounts
+       and no capability beyond the four of the modern eBPF probe. */}}
+{{- $falcoConfined := `(spec.containers + spec.?initContainers.orValue([])).all(c, c.image.startsWith('docker.io/falcosecurity/') && c.?securityContext.?capabilities.?add.orValue([]).all(cap, cap in ['BPF', 'PERFMON', 'SYS_RESOURCE', 'SYS_PTRACE'])) && !spec.?hostNetwork.orValue(false) && !spec.?hostIPC.orValue(false) && !spec.?hostPID.orValue(false) && spec.?volumes.orValue([]).filter(v, has(v.hostPath)).all(v, v.hostPath.path in ['/proc', '/boot', '/lib/modules', '/usr', '/etc', '/sys/kernel', '/run/k3s/containerd'])` }}
 {{- $exceptions := list
   (dict "name" "crowdsec-agent-init-limits"
         "reason" "The upstream crowdsec chart hardcodes the agent's wait-for-lapi init container resources (memory limit only, no CPU limit) with no values knob; exempt it instead of excluding the whole crowdsec namespace."
@@ -22,7 +27,19 @@
         "policies" (list "pod-security-baseline") "kinds" (list "Pod" "Job")
         "ns" "trivy-operator" "prefix" "node-collector-"
         "allowed" (list "host-namespaces" "host-path-volumes")
-        "confined" `(spec.containers + spec.?initContainers.orValue([])).all(c, c.image.startsWith('ghcr.io/aquasecurity/node-collector:') || c.image.startsWith('ghcr.io/aquasecurity/node-collector@')) && !spec.?hostNetwork.orValue(false) && !spec.?hostIPC.orValue(false) && spec.?volumes.orValue([]).filter(v, has(v.hostPath)).all(v, (spec.containers + spec.?initContainers.orValue([])).all(c, c.?volumeMounts.orValue([]).filter(m, m.name == v.name).all(m, m.?readOnly.orValue(false))))`) }}
+        "confined" `(spec.containers + spec.?initContainers.orValue([])).all(c, c.image.startsWith('ghcr.io/aquasecurity/node-collector:') || c.image.startsWith('ghcr.io/aquasecurity/node-collector@')) && !spec.?hostNetwork.orValue(false) && !spec.?hostIPC.orValue(false) && spec.?volumes.orValue([]).filter(v, has(v.hostPath)).all(v, (spec.containers + spec.?initContainers.orValue([])).all(c, c.?volumeMounts.orValue([]).filter(m, m.name == v.name).all(m, m.?readOnly.orValue(false))))`)
+  (dict "name" "falco-baseline"
+        "reason" "Falco watches the syscalls of every container on its node: it reads the node's /proc, /etc, /usr and /boot and the container runtime's socket through host paths, and loads its eBPF probe with the BPF, PERFMON, SYS_RESOURCE and SYS_PTRACE capabilities, outside the container runtime's AppArmor profile, which blocks the bpf() calls. Exempt exactly those three baseline controls, for pods whose every container runs a Falco image, with no host namespace, only the host paths the chart mounts and no other capability."
+        "policies" (list "pod-security-baseline") "kinds" (list "Pod" "DaemonSet")
+        "ns" "falco" "prefix" "falco"
+        "allowed" (list "host-path-volumes" "apparmor" (printf "capabilities@%s" $falcoRe))
+        "confined" $falcoConfined)
+  (dict "name" "falco-root"
+        "reason" "Falco's probe and its rule updater run as root: the eBPF programs and the host's /proc need it, and the images declare no other user. Scoped like falco-baseline, to pods of Falco's own images."
+        "policies" (list "require-non-root") "kinds" (list "Pod" "DaemonSet")
+        "ns" "falco" "prefix" "falco"
+        "allowed" (list)
+        "confined" $falcoConfined) }}
 {{- /* Every exception can be widened, the two host ones too, so that their
 apps can run in another namespace; the values say what that grants. */}}
 {{- $extra := .Values.exceptionNamespaces | default dict }}

@@ -1,0 +1,67 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+# A silent target fires after 10m; a healthy one never does.
+- interval: 1m
+  input_series:
+  - series: 'up{job="falco", pod="falco-abc"}'
+    values: '1 1 0+0x20'
+  - series: 'up{job="falco", pod="falco-def"}'
+    values: '1+0x20'
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: FalcoDown
+    exp_alerts: []
+  - eval_time: 15m
+    alertname: FalcoDown
+    exp_alerts:
+    - exp_labels: {severity: warning, job: falco, pod: falco-abc}
+      exp_annotations:
+        summary: Falco is not reporting on falco-abc
+        description: A node without a running Falco pod is not watched. Check the pod and its init containers with kubectl -n test describe pod.
+# Dropped syscall events fire after 5m of drops; a flat counter never does.
+- interval: 1m
+  input_series:
+  - series: 'falcosecurity_scap_n_drops_total{pod="falco-abc"}'
+    values: '0+100x30'
+  - series: 'falcosecurity_scap_n_drops_total{pod="falco-def"}'
+    values: '5+0x30'
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: FalcoEventsDropped
+    exp_alerts: []
+  - eval_time: 12m
+    alertname: FalcoEventsDropped
+    exp_alerts:
+    - exp_labels: {severity: warning, pod: falco-abc}
+      exp_annotations:
+        summary: Falco dropped syscall events on falco-abc
+        description: The node produces more syscalls than Falco reads. Raise the pod's CPU limit or the driver's buffer size (driver.modernEbpf.bufSizePreset).
+# Lost alerts fire after 5m of drops.
+- interval: 1m
+  input_series:
+  - series: 'falcosecurity_falco_outputs_queue_num_drops_total{pod="falco-abc"}'
+    values: '0+3x30'
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: FalcoOutputsDropped
+    exp_alerts:
+    - exp_labels: {severity: warning, pod: falco-abc}
+      exp_annotations:
+        summary: Falco dropped alerts on falco-abc
+        description: Rule matches were lost before reaching the output queue. Check the pod's CPU use and the rate of matches on the Falco dashboard.
+# A critical match fires at once; a notice-priority one never does.
+- interval: 1m
+  input_series:
+  - series: 'falcosecurity_falco_rules_matches_total{priority="Critical", pod="falco-abc", rule_name="Terminal shell in container"}'
+    values: '0 0 1 1 1 1'
+  - series: 'falcosecurity_falco_rules_matches_total{priority="Notice", pod="falco-abc", rule_name="Write below etc"}'
+    values: '0+5x5'
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: FalcoHighPriorityRule
+    exp_alerts:
+    - exp_labels: {severity: critical, priority: Critical}
+      exp_annotations:
+        summary: A Falco rule of priority Critical matched
+        description: Read the events in Loki ({namespace="test"} | json) or the Falco dashboard for the rule, the container and the command.

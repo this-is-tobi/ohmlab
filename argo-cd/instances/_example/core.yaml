@@ -150,6 +150,11 @@ apps:
   enabled: "false"
   syncWave: 20
 
+  # Runtime threat detection from the nodes' syscalls (needs a kernel with BTF).
+- app: falco
+  enabled: "false"
+  syncWave: 50
+
   # Continuous vulnerability scanning of cluster workloads.
 - app: trivy-operator
   enabled: "false"

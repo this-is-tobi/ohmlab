@@ -1,0 +1,6 @@
+dependencies:
+- name: falco
+  repository: https://falcosecurity.github.io/charts
+  version: 9.2.2
+digest: sha256:a41d38733a7b3bc7c5ee4ef8b1b652435a149b919a9665df6ee9c7e0f674893a
+generated: "2026-12-17T23:34:54.360253+01:00"
