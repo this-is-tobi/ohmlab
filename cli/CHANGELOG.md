@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.8](https://github.com/this-is-tobi/ohmlab/compare/v0.11.7...v0.11.8) (2026-12-17)
+
+
+### Bug Fixes
+
+* **controller:** read the managed fields through getrawbytes ([99b34ff](https://github.com/this-is-tobi/ohmlab/commit/99b34ff82602f4d45213070bf1c0813a01e57bee))
+* **deps:** update kubernetes monorepo to v0.38.0 ([c5f12c9](https://github.com/this-is-tobi/ohmlab/commit/c5f12c91c2313acd85ae74f974e3c6dd788b82c9))
+
 ## [0.11.7](https://github.com/this-is-tobi/ohmlab/compare/v0.11.6...v0.11.7) (2026-12-17)
 
 
