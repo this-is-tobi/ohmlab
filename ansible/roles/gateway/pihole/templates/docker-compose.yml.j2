@@ -46,7 +46,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: {{ pihole.memory_limit | default(gateway_pihole_default_memory_limit) }}
     networks:
       - homelab
 

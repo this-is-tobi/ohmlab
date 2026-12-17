@@ -1,3 +1,8 @@
 ---
 # gateway/haproxy defaults
 # haproxy.* — provided by inventory (group_vars/gateway.yml)
+
+# Container memory limit. maxconn 4096 sessions of two 16 KiB buffers each need
+# about 150 MiB at the ceiling, and an OOM kill drops every connection to the
+# cluster API, so keep generous headroom.
+gateway_haproxy_default_memory_limit: 512M

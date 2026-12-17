@@ -40,4 +40,4 @@ gateway_crowdsec_default_whitelists:
   - 10.43.0.0/16
 
 # Container memory limit.
-gateway_crowdsec_default_memory_limit: 256M
+gateway_crowdsec_default_memory_limit: 512M

@@ -8,6 +8,9 @@
 # refuses to start its DNS engine on a directory it cannot read.
 gateway_pihole_default_gid: "1000"
 
+# Container memory limit. FTL grows with its query cache and the gravity lists.
+gateway_pihole_default_memory_limit: 512M
+
 # Resolvers Pi-hole forwards to. Two providers, so that one refusing or
 # unreachable on your network does not leave the whole LAN without external DNS.
 gateway_pihole_default_upstreams:
