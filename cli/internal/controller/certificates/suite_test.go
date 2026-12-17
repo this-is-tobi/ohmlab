@@ -310,7 +310,7 @@ func (h *harness) ownedFields(kind, name, manager string) string {
 	for _, f := range h.workload(kind, name).GetManagedFields() {
 		if f.Manager == manager && f.FieldsV1 != nil {
 			var v any
-			if err := json.Unmarshal(f.FieldsV1.Raw, &v); err != nil {
+			if err := json.Unmarshal(f.FieldsV1.GetRawBytes(), &v); err != nil {
 				h.t.Fatal(err)
 			}
 			b, _ := json.Marshal(v)
