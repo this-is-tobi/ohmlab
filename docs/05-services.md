@@ -42,6 +42,18 @@ HTTP-level collections are deliberately not installed here: this HAProxy runs in
 
 A separate Kubernetes deployment (CrowdSec Helm chart) provides cluster-wide detection, parsing the traefik JSON access logs (see `agent.additionalAcquisition` in [argo-cd/apps/crowdsec/values.yaml](../argo-cd/apps/crowdsec/values.yaml) for how the agent reads them).
 
+#### Reading CrowdSec's activity in Grafana
+
+The metrics dashboard shows how CrowdSec behaves. Who attacks, from where and with which scenario is in its database (the alerts and decisions), which Grafana can read through a data source on it. It is off by default and takes five steps, in this order:
+
+1. In Vault, give the `crowdsec` path a `postgres.reader` with the `username` `grafana_reader` and a `password`. The `prometheus-stack` path is where the password is generated (`crowdsecReader.password: <random:24>`) and the `crowdsec` one copies it (`<ref:…/prometheus-stack#crowdsecReader.password>`), the way the Traefik bouncer key is shared. Do this first: the role's Secret must not be rendered before the password exists.
+2. In the `crowdsec` values, turn on `vso.vaultStaticSecrets.crowdsecDbReader`, declare the role in `cnpg.cluster.roles` (the example sits next to it in the values) and set `grafanaReader.enabled`. A PostSync Job then gives the role `SELECT` on `alerts`, `decisions`, `events` and `meta`, and on nothing else: the database also holds the Central API token (`config_items`) and the hashed machine passwords and bouncer keys. It also adds the "CrowdSec activity" dashboard.
+3. Let Grafana's pods reach the database: a `networkPolicy.extraIngress` group in the `crowdsec` values admitting the Grafana pods of the `prometheus-stack` namespace on TCP 5432 to the pods labelled `cnpg.io/cluster: crowdsec-pg-cluster`.
+4. In the `prometheus-stack` values, turn on `vso.vaultStaticSecrets.crowdsecReader` and `crowdsecDatasource.enabled`, and add the password to Grafana's environment: `kube-prometheus-stack.grafana.envValueFrom.CROWDSEC_DB_PASSWORD` from the Secret `grafana-crowdsec-reader`, key `password` (`optional: true`, so that Grafana starts before the Secret exists). Grafana reads its environment at start: restart it once the Secret is there.
+5. Open the "CrowdSec activity" dashboard.
+
+Whoever can edit a Grafana dashboard can run any `SELECT` the role may, so the role's grants are the limit of what they can read. The connection is encrypted but the server's certificate is not checked (`crowdsecDatasource.sslMode`), like Grafana's connection to its own database.
+
 ### Access
 
 Gateway web interface services are deployed and accessible for admin purpose, they are available on local network at :

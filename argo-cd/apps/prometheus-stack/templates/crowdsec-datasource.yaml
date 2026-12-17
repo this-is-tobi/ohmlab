@@ -1,0 +1,35 @@
+{{- if .Values.crowdsecDatasource.enabled }}
+{{- $d := .Values.crowdsecDatasource }}
+---
+# Picked up by the Grafana sidecar like loki-datasource.yaml. The password is
+# not in this ConfigMap: Grafana expands $<passwordEnv> from its environment
+# (the plain $NAME form, because the ${NAME} form expands a `$` in the value a
+# second time).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: crowdsec-datasource
+  labels:
+    grafana_datasource: "1"
+data:
+  crowdsec-datasource.yaml: |
+    apiVersion: 1
+    datasources:
+    - name: {{ $d.name | quote }}
+      uid: {{ $d.uid | quote }}
+      type: grafana-postgresql-datasource
+      access: proxy
+      url: {{ printf "%s:%v" $d.host $d.port | quote }}
+      user: {{ $d.user | quote }}
+      isDefault: false
+      editable: false
+      secureJsonData:
+        password: ${{ $d.passwordEnv }}
+      jsonData:
+        database: {{ $d.database | quote }}
+        sslmode: {{ $d.sslMode | quote }}
+        postgresVersion: 1700
+        maxOpenConns: 5
+        maxIdleConns: 2
+        connMaxLifetime: 14400
+{{- end }}

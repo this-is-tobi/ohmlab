@@ -1,0 +1,93 @@
+{{- if .Values.grafanaReader.enabled }}
+{{- /*
+Gives Grafana's role SELECT on the activity tables and nothing else. A
+PostSync hook: the LAPI has created the tables by then, and CNPG has had the
+cluster healthy long enough to create the role (the script still waits for
+it). REVOKE first, so a table taken off the list loses its grant.
+*/}}
+{{- $pg := .Values.cnpg.fullnameOverride }}
+{{- $r := .Values.grafanaReader }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-grafana-reader-grants
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: grants
+        image: {{ $r.image | quote }}
+        command:
+        - bash
+        - -ec
+        - |
+          set -o pipefail
+          for _ in $(seq 60); do
+            found=$(psql -tA -v role="$READER_ROLE" <<<"select 1 from pg_roles where rolname = :'role'")
+            [ "$found" = 1 ] && break
+            sleep 5
+          done
+          [ "${found:-}" = 1 ] || { echo "the role $READER_ROLE does not exist: declare it in cnpg.cluster.roles" >&2; exit 1; }
+          psql -v ON_ERROR_STOP=1 -v role="$READER_ROLE" <<'SQL'
+          revoke all on all tables in schema public from :"role";
+          grant usage on schema public to :"role";
+          grant select on {{ join ", " $r.tables }} to :"role";
+          SQL
+        env:
+        - name: HOME
+          value: /tmp
+        - name: READER_ROLE
+          value: {{ $r.role | quote }}
+        - name: PGHOST
+          value: {{ printf "%s-rw" $pg | quote }}
+        - name: PGDATABASE
+          value: {{ .Values.cnpg.cluster.initdb.database | quote }}
+        - name: PGSSLMODE
+          value: verify-full
+        - name: PGSSLROOTCERT
+          value: /etc/pg-ca/ca.crt
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef: {name: {{ $pg }}-app, key: username}
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef: {name: {{ $pg }}-app, key: password}
+        resources:
+          {{- toYaml $r.resources | nindent 10 }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: ca
+          mountPath: /etc/pg-ca
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: ca
+        secret:
+          secretName: {{ $pg }}-ca
+          items:
+          - key: ca.crt
+            path: ca.crt
+      - name: tmp
+        emptyDir: {}
+{{- end }}

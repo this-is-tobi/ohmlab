@@ -275,6 +275,13 @@ cnpg:
     initdb:
       database: crowdsec
       owner: crowdsec
+    # Roles CNPG keeps in the database. Grafana's reader (grafanaReader below)
+    # is declared here, with the password Secret crowdsecDbReader renders:
+    #   - name: grafana_reader
+    #     ensure: present
+    #     login: true
+    #     passwordSecret: {name: crowdsec-pg-cluster-reader}
+    roles: []
     storage:
       size: 3Gi
     walStorage:
@@ -457,6 +464,28 @@ vso:
               text: '{{ get .Secrets "postgres" | dig "app" "username" "" }}'
             password:
               text: '{{ get .Secrets "postgres" | dig "app" "password" "" }}'
+    # The password of the role Grafana reads the activity tables with
+    # (grafanaReader below); CNPG reads it for the role declared in
+    # cnpg.cluster.roles. Off until the Vault path holds postgres.reader.
+    crowdsecDbReader:
+      enabled: false
+      type: kv-v2
+      vaultAuthRef: crowdsec-vso-default
+      refreshAfter: 1h
+      hmacSecretData: true
+      destination:
+        name: crowdsec-pg-cluster-reader
+        create: true
+        type: kubernetes.io/basic-auth
+        transformation:
+          excludeRaw: true
+          excludes:
+          - ".*"
+          templates:
+            username:
+              text: '{{ get .Secrets "postgres" | dig "reader" "username" "" }}'
+            password:
+              text: '{{ get .Secrets "postgres" | dig "reader" "password" "" }}'
     # The plugin's key: the pg claim's record once the claim is on
     # (global.ohmlab.storage.pg), else postgres.s3 at the app's own path.
     crowdsecPgBackup:
@@ -523,6 +552,29 @@ vso:
           templates:
             key:
               text: '{{ get .Secrets "bouncers" | dig "traefik" "" }}'
+
+# -- Read access for Grafana to what CrowdSec recorded (templates/grafana-reader.yaml).
+# After each sync a Job gives the role below SELECT on the listed tables and on
+# nothing else: the database also holds the Central API token (config_items)
+# and the hashed machine passwords and bouncer keys, which no dashboard needs.
+# The role itself comes from cnpg.cluster.roles; the Job waits for it.
+grafanaReader:
+  enabled: false
+  role: grafana_reader
+  tables:
+  - alerts
+  - decisions
+  - events
+  - meta
+  # Only for its psql: the image of the Postgres major in use.
+  image: ghcr.io/cloudnative-pg/postgresql:17.12-202612140810-standard-trixie@sha256:62cafa130f7d25a361fbd8aed057890ca63452ef52fad3599003b145b9be6cf2
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
 
 # -- Rendered by templates/prometheusrule.yaml and templates/dashboards.yaml
 # (this wrapper chart, not the crowdsec subchart).
