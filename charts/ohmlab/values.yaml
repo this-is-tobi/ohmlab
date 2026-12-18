@@ -1,10 +1,9 @@
-# Optional, DORMANT-by-default CoreDNS (templates/coredns.yaml) — see the
-# comment there. Disabled: k3s's own
-# bundled CoreDNS keeps serving 10.43.0.10. Do not flip `enabled: true`
-# without also setting the k3s server flag `--disable coredns` (ansible
-# inventory) first, or this will fight k3s's addon controller over the same
-# objects. `replicas: 1` on purpose for now — HA (replicas: 2) is a
-# deliberate later step, not bundled into turning this on.
+# Optional CoreDNS replacing the one k3s bundles (templates/coredns.yaml).
+# Disabled: k3s's own single-replica CoreDNS keeps serving 10.43.0.10. Enabling
+# it also needs `k3sBundledCoreDns: false` (k3s's `--disable coredns`) on every
+# server, set in the same change: see "Owning CoreDNS" in the infrastructure
+# docs. `replicas: 1` is a like-for-like swap; use 2 or more for HA (spread
+# over nodes, with a PodDisruptionBudget).
 coredns:
   enabled: false
   replicas: 1
