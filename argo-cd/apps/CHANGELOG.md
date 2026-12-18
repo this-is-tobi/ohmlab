@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.28.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.27.0...catalog-v0.28.0) (2026-12-18)
+
+
+### Features
+
+* **crowdsec:** scrape the gateway's engine and firewall bouncer ([0669c19](https://github.com/this-is-tobi/ohmlab/commit/0669c199fca611a241cdcc1738104fd4b68a70ad))
+* **falco:** add falco as an optional runtime detection app ([9e403a8](https://github.com/this-is-tobi/ohmlab/commit/9e403a84a38917fab1eddd8504b4bb8b28d39c56))
+
+
+### Bug Fixes
+
+* **deps:** update backup-utils docker tag to v2.6.5 ([d5e6c72](https://github.com/this-is-tobi/ohmlab/commit/d5e6c72ec3da51ada71665ecc2dc6246d7ccc3c9))
+* **deps:** update ghcr.io/this-is-tobi/ohmlab/controller docker tag to v0.11.8 ([2d31b64](https://github.com/this-is-tobi/ohmlab/commit/2d31b64953745cad59ddfb5c6b39bcb199e5ce9a))
+* **deps:** update helm release cert-manager to v1.22.0 ([bdfce45](https://github.com/this-is-tobi/ohmlab/commit/bdfce45e21487ce39aea7bbdd1262492f3d9b48a))
+* **deps:** update helm release loki to v22.4.0 ([b23869e](https://github.com/this-is-tobi/ohmlab/commit/b23869e1fd25848551def2326fbd94858e66e67a))
+* **deps:** update homepage docker tag to v0.4.1 ([5c59954](https://github.com/this-is-tobi/ohmlab/commit/5c59954d70165aa2bb47d7f0bb8572f8c6173a7e))
+* **deps:** update kube-prometheus-stack docker tag to v96.6.0 ([441391f](https://github.com/this-is-tobi/ohmlab/commit/441391f5161d4666355581fb7d3d3728a848e178))
+* **deps:** update kube-prometheus-stack docker tag to v96.7.0 ([2cf5a2f](https://github.com/this-is-tobi/ohmlab/commit/2cf5a2feb3d616e023f2ff545d547fe1d4e654f7))
+* **deps:** update system-upgrade-controller docker tag to v0.1.3 ([7b660e1](https://github.com/this-is-tobi/ohmlab/commit/7b660e1cbbb74d3b38fcbeb2e82be9b411a3b368))
+
 ## [0.27.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.26.3...catalog-v0.27.0) (2026-12-17)
 
 
