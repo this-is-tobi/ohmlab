@@ -119,6 +119,25 @@ k3sCniChartValues: ""
 # between them.
 k3sServiceLb: true
 
+# --- k3sBundledCoreDns: true | false ---
+#
+# true (k3s default): k3s deploys and owns a single-replica CoreDNS and the
+#   kube-dns Service (10.43.0.10).
+#
+# false: k3s deploys none (`--disable coredns`) and the `ohmlab` chart owns
+#   CoreDNS (HA, spread over nodes, a PodDisruptionBudget). Set
+#   `coredns.enabled: true` (with `replicas` and `nodeHosts`) in the instance's
+#   core/ohmlab.yaml in the same change: with the flag alone nothing serves
+#   DNS and Argo CD never becomes healthy, with the chart value alone both
+#   fight over the same objects. CI checks that the two agree.
+#
+# `--disable` is a per-server flag, and a server that restarts without it puts
+# k3s's CoreDNS back within seconds and overwrites the chart's ConfigMap. Roll
+# it to every server, one at a time, and keep a restart of a server that has
+# not got it yet out of the window (see docs/04-infrastructure.md, "Owning
+# CoreDNS").
+k3sBundledCoreDns: true
+
 # --- master scheduling ---
 # true  : soft PreferNoSchedule taint on masters, discouraging (never
 #         blocking) workloads there. Sensible when masters run etcd on
@@ -140,6 +159,7 @@ k3sCniServerArgs: >-
 k3sCniAgentArgs: >-
   {% if k3sCni == 'cilium' %}{% else %}--flannel-iface {{ k3sFlanneliface }}{% endif %}
 k3sServiceLbArgs: "{{ '' if k3sServiceLb | bool else '--disable servicelb' }}"
+k3sCoreDnsArgs: "{{ '' if k3sBundledCoreDns | bool else '--disable coredns' }}"
 k3sMasterTaintArgs: >-
   {{ '--node-taint node-role.kubernetes.io/control-plane=true:PreferNoSchedule' if k3sTaintMasters | bool else '' }}
 
@@ -152,6 +172,7 @@ k3sExtraServerArgs: >-
   {{ k3sExtraArgs }}
   {{ k3sCniServerArgs }}
   {{ k3sServiceLbArgs }}
+  {{ k3sCoreDnsArgs }}
   {{ k3sMasterTaintArgs }}
   --tls-san {{ hostvars[groups['gateway'][0]]['ansible_host'] }}
   --disable local-storage

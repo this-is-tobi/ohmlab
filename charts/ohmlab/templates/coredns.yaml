@@ -1,15 +1,16 @@
 {{- /*
-Optional, DORMANT-by-default CoreDNS replacement for k3s's bundled addon.
-Disabled (coredns.enabled: false) until a deliberate cutover decision is
-made. k3s's own CoreDNS keeps serving 10.43.0.10 as long as this stays
-off; there is no `--disable coredns` k3s flag set anywhere, so enabling
-this without that flag would fight k3s's addon controller over ownership
-of the same objects. Lives in
-this bootstrap chart (not a separate ArgoCD app) because CoreDNS sits on
-core ArgoCD's own critical path (redis-ha needs cluster DNS to come up) —
-creating it in the same helm release as ArgoCD itself is what avoids that
-bootstrap deadlock. Adopted into GitOps afterward by the wave -10 `ohmlab`
-core app, same as everything else in this chart.
+Optional CoreDNS that replaces the one k3s bundles, off by default
+(coredns.enabled: false): k3s's own single-replica CoreDNS then keeps serving
+10.43.0.10. Turning it on needs k3s's copy gone first, `k3sBundledCoreDns:
+false` (`--disable coredns`) on every server, or the two fight over the same
+objects: a server restarting without the flag puts the bundled one back and
+overwrites the `coredns` ConfigMap. CI checks the two settings agree.
+
+It lives in this bootstrap chart (not a separate Argo CD app) because CoreDNS
+is on core Argo CD's own critical path (redis-ha needs cluster DNS to come
+up): created in the same Helm release as Argo CD, it avoids that bootstrap
+deadlock. The wave -10 `ohmlab` app adopts it afterwards, like the rest of the
+chart.
 */}}
 {{- if .Values.coredns.enabled }}
 apiVersion: v1
@@ -201,6 +202,8 @@ spec:
       port: 9153
       protocol: TCP
       targetPort: 9153
+{{- /* A budget on a single replica would make it impossible to drain its node. */}}
+{{- if gt (.Values.coredns.replicas | int) 1 }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -212,4 +215,5 @@ spec:
   selector:
     matchLabels:
       k8s-app: kube-dns
+{{- end }}
 {{- end }}
