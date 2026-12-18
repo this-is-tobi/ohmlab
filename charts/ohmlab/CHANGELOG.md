@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0](https://github.com/this-is-tobi/ohmlab/compare/chart-v0.8.7...chart-v0.9.0) (2026-12-18)
+
+
+### Features
+
+* **coredns:** make taking over k3s's coredns safe ([89f2e5f](https://github.com/this-is-tobi/ohmlab/commit/89f2e5f34008fe92aab3c563898c271277043365))
+
+
+### Bug Fixes
+
+* **deps:** update vso-utils docker tag to v2.4.2 ([d87b29f](https://github.com/this-is-tobi/ohmlab/commit/d87b29f18accc68e3767c1676b595d138126bc25))
+
 ## [0.8.7](https://github.com/this-is-tobi/ohmlab/compare/chart-v0.8.6...chart-v0.8.7) (2026-12-16)
 
 
