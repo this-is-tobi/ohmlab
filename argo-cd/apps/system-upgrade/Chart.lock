@@ -1,6 +1,6 @@
 dependencies:
 - name: system-upgrade-controller
   repository: oci://ghcr.io/this-is-tobi/charts
-  version: 0.1.2
-digest: sha256:248d14f5cdde2254b8726372c0615106f3d249697fc842e7b11f48238d26e1e5
-generated: "2026-12-05T00:17:46.517174562Z"
+  version: 0.1.3
+digest: sha256:1ea5bd49bb56cfc789af8c98f6b5c1e80ec812dbdaf614523e388cc78bfb851e
+generated: "2026-12-18T00:02:16.386421765Z"
