@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.28.1](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.28.0...catalog-v0.28.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** update helm release loki to v22.4.1 ([a03a7c8](https://github.com/this-is-tobi/ohmlab/commit/a03a7c88b42ff3afe178652c7286999ef17fc4fd))
+* **deps:** update kube-prometheus-stack docker tag to v96.8.1 ([7db925b](https://github.com/this-is-tobi/ohmlab/commit/7db925ba48ecf6946a88cab139028309959ae77a))
+* **deps:** update vso-utils docker tag to v2.4.2 ([d87b29f](https://github.com/this-is-tobi/ohmlab/commit/d87b29f18accc68e3767c1676b595d138126bc25))
+
 ## [0.28.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.27.0...catalog-v0.28.0) (2026-12-18)
 
 
