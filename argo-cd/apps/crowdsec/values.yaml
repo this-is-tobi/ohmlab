@@ -296,12 +296,13 @@ cnpg:
       # scram-sha-256) would take them.
       pg_hba:
       - hostnossl all all all reject
+    # At a 250m quota Postgres was throttled in a quarter of its CFS periods.
     resources:
       requests:
         cpu: 100m
         memory: 256Mi
       limits:
-        cpu: 250m
+        cpu: "1"
         memory: 512Mi
     affinity:
       topologyKey: kubernetes.io/hostname
