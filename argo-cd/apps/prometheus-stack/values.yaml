@@ -264,16 +264,16 @@ kube-prometheus-stack:
                 storage: 100Gi
   grafana:
     adminPassword: ""
-    # Steady state sits near 500Mi: at a 512Mi limit it ran against the
-    # ceiling, /api/health slowed past the liveness timeout and the pod
-    # restart-looped.
+    # Steady state sits near 500Mi and the working set, page cache included,
+    # peaks near 900Mi. At a 512Mi limit it ran against the ceiling,
+    # /api/health slowed past the liveness timeout and the pod restart-looped.
     resources:
       requests:
         cpu: 100m
         memory: 512Mi
       limits:
         cpu: 500m
-        memory: 1Gi
+        memory: 1536Mi
     # No persistence (below): Grafana keeps no state on local disk once the
     # database is external Postgres, so there's nothing left to chown.
     # Readiness tuned looser than the k8s default (1s timeout) — on this

@@ -76,13 +76,15 @@ crowdsec:
       capabilities:
         drop:
         - ALL
+    # RSS stays near 100Mi; the working set also holds page cache, which the
+    # limit leaves room for.
     resources:
       requests:
         cpu: 50m
         memory: 128Mi
       limits:
         cpu: 500m
-        memory: 256Mi
+        memory: 384Mi
 
   # -- Agent: single Deployment (not a DaemonSet) that parses Traefik's
   # ingress access logs via the k8s pod-log API. It only ever needed
@@ -151,7 +153,7 @@ crowdsec:
         memory: 64Mi
       limits:
         cpu: 250m
-        memory: 256Mi
+        memory: 384Mi
     tolerations:
     - key: node-role.kubernetes.io/control-plane
       operator: Exists
