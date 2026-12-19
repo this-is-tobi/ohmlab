@@ -1,9 +1,9 @@
 dependencies:
 - name: rustfs
   repository: https://charts.rustfs.com
-  version: 1.0.7
+  version: 1.1.0
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.2
-digest: sha256:0f86bf9dd055a686fb70d7b8b1c3a0a1001553276ea45bab31150607d98abedd
-generated: "2026-12-18T09:36:42.433818868Z"
+digest: sha256:862b16c323a072e5ce29ca71599a90c676d97fdac612a61606ab08ad8d5312ee
+generated: "2026-12-19T15:29:38.807601755Z"
