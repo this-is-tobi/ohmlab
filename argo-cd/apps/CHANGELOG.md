@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.29.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.28.1...catalog-v0.29.0) (2026-12-19)
+
+
+### Features
+
+* **longhorn:** let a storage class put new volumes in recurring-job groups ([14d904a](https://github.com/this-is-tobi/ohmlab/commit/14d904ac4a55784955f9edbdf513a878e1f83b7d))
+
+
+### Bug Fixes
+
+* **argo-cd:** lower the tenant controller's cpu request and widen the redis sidecars' limits ([2a9aa89](https://github.com/this-is-tobi/ohmlab/commit/2a9aa89222e32d19bc5dc7f3a2cb76bb2fa3ab8e))
+* **cilium:** raise the agent's memory request and limit ([f25f386](https://github.com/this-is-tobi/ohmlab/commit/f25f38674efe825c3fa12aa2d72fa0575c4b77a9))
+* **crowdsec:** give postgres a one-core cpu limit ([aec8a97](https://github.com/this-is-tobi/ohmlab/commit/aec8a977ae98fe2a3db182377bc9e163d649a6c9))
+* **deps:** update ghcr.io/this-is-tobi/ohmlab/controller docker tag to v0.11.9 ([66f5ac9](https://github.com/this-is-tobi/ohmlab/commit/66f5ac93131d8a55202bd6936eb1ab718ff83b8f))
+* **deps:** update helm release loki to v22.6.0 ([7ceb7f4](https://github.com/this-is-tobi/ohmlab/commit/7ceb7f4889fd6ce799f9cb9672aa56add4d6958a))
+* **deps:** update helm release mattermost-team-edition to v6.6.116 ([eedcd85](https://github.com/this-is-tobi/ohmlab/commit/eedcd850903280e4a1bf256f24a6417a557b1ad8))
+* **deps:** update helm release rustfs to v1.1.0 ([11bf821](https://github.com/this-is-tobi/ohmlab/commit/11bf8214b22845d8897c9ace738e664d3030a2ed))
+* **deps:** update kube-prometheus-stack docker tag to v96.9.0 ([a37a8d3](https://github.com/this-is-tobi/ohmlab/commit/a37a8d322c20a1d046e6581c6598915e343f52e2))
+* **gitea:** give postgres a one-core cpu limit ([7002c0f](https://github.com/this-is-tobi/ohmlab/commit/7002c0fa9f75026c8bc89a32252c6fac69261d7d))
+* **gitea:** lower gitea's cpu request and raise valkey's ([c16790d](https://github.com/this-is-tobi/ohmlab/commit/c16790d33bfd03fcd9238d457f80d473477b033c))
+* **keycloak:** give postgres a one-core cpu limit ([98f5930](https://github.com/this-is-tobi/ohmlab/commit/98f59300f90e9aa957a9b953d792e0216953dea0))
+* **keycloak:** trade cpu request for a two-core limit and a longer startup budget ([0a7c602](https://github.com/this-is-tobi/ohmlab/commit/0a7c6025bf8429ddb750709d3f7eba173321f297))
+* **mattermost:** give postgres a one-core cpu limit ([cb00f68](https://github.com/this-is-tobi/ohmlab/commit/cb00f68bb052c1ed6a340f8ebf48c3d5fa900707))
+* **mattermost:** lower the cpu request to its use ([8b25144](https://github.com/this-is-tobi/ohmlab/commit/8b251443ed09b5af58d5d48ac7edab6a7476fb5a))
+* **resources:** give grafana, crowdsec and trust-manager memory headroom ([b053ef7](https://github.com/this-is-tobi/ohmlab/commit/b053ef7836ec74a8875108a04b65c60c4a510826))
+* **rustfs:** change the data volume's ownership only when its root differs ([b63fe6d](https://github.com/this-is-tobi/ohmlab/commit/b63fe6daccd87da07351de7705081501c21e22b1))
+* **rustfs:** lower the default cpu request ([fc871c5](https://github.com/this-is-tobi/ohmlab/commit/fc871c5708030b3bbb432188caaa0d30f869e7f6))
+* **traefik:** size memory and cpu to the measured use ([f2c2c19](https://github.com/this-is-tobi/ohmlab/commit/f2c2c1978579f07fc03ab390bffa04e810f1e99c))
+* **vault-operator:** lower the vault pods' cpu requests to their use ([833e120](https://github.com/this-is-tobi/ohmlab/commit/833e120146b1ac1479bf9c8a9ecfa15876b13e92))
+
+
+### Performance Improvements
+
+* **prometheus-stack:** drop control-plane series no rule or dashboard reads ([03a772c](https://github.com/this-is-tobi/ohmlab/commit/03a772cf4c29aa9183f617b309f2a537e61f2b6c))
+
 ## [0.28.1](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.28.0...catalog-v0.28.1) (2026-12-18)
 
 
