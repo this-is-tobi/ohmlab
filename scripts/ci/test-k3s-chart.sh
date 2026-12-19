@@ -77,6 +77,14 @@ TPL
 evaluated() {
   helm template eval "$work/eval" --set-json "templates=$(cat "$work/templates.json")" --set-json "secrets={\"etcd\":$1}" | yq -o=json -I=0 'sort_keys(..)' -
 }
+# The instance checks (check-vault-seeds) follow every .Secrets read of an
+# enabled app's VaultStaticSecret; an example keeps this app off, so they would
+# first meet these templates on an instance that turns it on.
+jq -c '[.[].text]' "$work/templates.json" >"$work/texts.json"
+jq -n --slurpfile t "$work/texts.json" '[{label: "k3s", secret: "etcdS3", path: "ohmlab/platforms/production/core/k3s/s3", texts: $t[0]}]' >"$work/reads.json"
+echo '[]' >"$work/seeds.json"
+seeds_out=$("$(dirname "$0")/check-vault-seeds.sh" --reads "$work/reads.json" "$work/seeds.json" hub 2>&1)
+check "the instance checks can follow every template, each read being a key of the record" 'ok' "$(printf '%s\n' "$seeds_out" | cut -c1-2)"
 incluster='{"accessKey":"AK","secretKey":"SK","endpoint":"https://rustfs-svc.rustfs-backups.svc:9000","region":"us-east-1","bucket":"ohmlab-k3s-etcd","ca":"CA","pathStyle":true}'
 check "an in-cluster store: host:port, its CA, path-style addressing" \
   '{"etcd-s3-access-key":"AK","etcd-s3-bucket":"ohmlab-k3s-etcd","etcd-s3-bucket-lookup-type":"path","etcd-s3-endpoint":"rustfs-svc.rustfs-backups.svc:9000","etcd-s3-endpoint-ca":"CA","etcd-s3-region":"us-east-1","etcd-s3-retention":"15","etcd-s3-secret-key":"SK"}' \

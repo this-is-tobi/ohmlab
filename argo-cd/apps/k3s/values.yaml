@@ -65,7 +65,7 @@ vso:
             # way); a cloud S3's record says false, and its buckets are
             # addressed as subdomains.
             etcd-s3-bucket-lookup-type:
-              text: '{{ if eq (get .Secrets "etcd" | dig "pathStyle" true | toString) "false" }}dns{{ else }}path{{ end }}'
+              text: '{{ get .Secrets "etcd" | dig "pathStyle" "true" | toString | replace "true" "path" | replace "false" "dns" }}'
             # S3 retention counts the snapshots of every server together (each
             # keeps 5 of its own locally): 5 per control-plane server of three.
             etcd-s3-retention:
