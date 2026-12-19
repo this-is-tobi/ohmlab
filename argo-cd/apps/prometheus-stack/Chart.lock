@@ -1,7 +1,7 @@
 dependencies:
 - name: kube-prometheus-stack
   repository: oci://ghcr.io/prometheus-community/charts
-  version: 96.9.0
+  version: 96.9.1
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.2
@@ -14,5 +14,5 @@ dependencies:
 - name: alloy
   repository: https://grafana.github.io/helm-charts
   version: 1.17.0
-digest: sha256:5f24096673c1bb8420846f754b10957dcb0db315b3830e5df7f3c38b102b7bd3
-generated: "2026-12-19T15:58:19.909330474Z"
+digest: sha256:f5d7e2df539d84cd1dc77018dd327edb29478a17a3ffdbeb6cfb43d289eae491
+generated: "2026-12-19T21:52:46.790792889Z"
