@@ -18,7 +18,7 @@ import (
 // bootstrap installs when it is missing: TLSRoute (Teleport's passthrough)
 // and Traefik's experimentalChannel need that channel. Renovate bumps it
 // together with run.sh's GATEWAY_API_VERSION.
-const GatewayAPIVersion = "v1.7.0"
+const GatewayAPIVersion = "v1.7.1"
 
 // GatewayAPIMarker is a CRD of the experimental channel alone: when it is
 // present, the channel is installed.
