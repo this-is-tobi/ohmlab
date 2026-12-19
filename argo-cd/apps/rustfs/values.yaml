@@ -207,6 +207,11 @@ certificate:
 store:
   enabled: false
   wired: false
+  # A fixed address for a second Service, for clients that are the nodes
+  # themselves (k3s's etcd snapshots); the instance-manager sets it from the
+  # store's hostAccess.clusterIP (templates/host-service.yaml).
+  hostService:
+    clusterIP: ""
 
 # A store's cloud replica (docs/10-object-storage.md#cloud-replica): a job
 # copies each bucket whose claim replicates into <bucket>/<prefix>/ of a cloud

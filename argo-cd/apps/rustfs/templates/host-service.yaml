@@ -1,0 +1,30 @@
+{{- /*
+A second Service at a fixed address, for clients that are the nodes themselves
+(a store's hostAccess, docs/10-object-storage.md): a node cannot resolve the
+cluster's names, so its hosts file maps the store's name to this address, which
+the store's certificate names. A fixed one survives the store being rebuilt.
+*/}}
+{{- with .Values.store.hostService }}
+{{- if .clusterIP }}
+{{- if not $.Values.store.enabled }}
+{{- fail "store.hostService needs store.enabled: it is a store of instance.yaml's storage block (docs/10-object-storage.md)" }}
+{{- end }}
+{{- $port := $.Values.rustfs.service.endpoint.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rustfs-host
+  namespace: {{ $.Release.Namespace }}
+spec:
+  type: ClusterIP
+  clusterIP: {{ .clusterIP | quote }}
+  selector:
+    app.kubernetes.io/name: rustfs
+  ports:
+  - name: endpoint
+    port: {{ $port }}
+    targetPort: {{ $port }}
+    protocol: TCP
+{{- end }}
+{{- end }}

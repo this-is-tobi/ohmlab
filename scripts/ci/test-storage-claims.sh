@@ -25,7 +25,12 @@ instance: {name: homelab, env: production}
 repoURL: https://git.example/repo.git
 storage:
   stores:
-    rustfs-backups: {app: rustfs-backups, namespace: rustfs-backups, endpoint: "https://rustfs-svc.rustfs-backups.svc:9000", size: 50Gi}
+    rustfs-backups:
+      app: rustfs-backups
+      namespace: rustfs-backups
+      endpoint: "https://rustfs-svc.rustfs-backups.svc:9000"
+      size: 50Gi
+      hostAccess: {sources: [10.45.0.0/16], clusterIP: 10.43.0.250}
   backups: rustfs-backups
   networkPolicies: true
 EOF
@@ -132,5 +137,28 @@ check "longhorn: the egress policies select the managers and the instance manage
 check "longhorn: the store admits both kinds of pod, and the controller" \
   '["longhorn-system app=longhorn-manager","longhorn-system longhorn.io/component=instance-manager","ohmlab-system app.kubernetes.io/component=storage,app.kubernetes.io/name=ohmlab-controller"]' \
   "$(admitted "$lh" ohmlab-storage-core)"
+
+# k3s: its etcd snapshots come from the nodes themselves, not from pods, so the
+# claim has no client policy; the store admits the nodes' addresses as the
+# pods see them (the store's hostAccess.sources), in a rule of its own.
+printf 'apps:\n- {app: k3s, enabled: "true", namespace: kube-system}\n' >"$work/k3s.yaml"
+k3s=$(render core "$work/k3s.yaml")
+check "k3s: its bucket, in the controller's namespace" '["ohmlab-system/ohmlab-k3s-etcd"]' "$(names "$k3s" S3Bucket)"
+check "k3s: no client policy, only the store's" '["rustfs-backups/ohmlab-storage-core"]' "$(names "$k3s" NetworkPolicy)"
+check "k3s: the store admits the nodes on the port, after the clients' rule" \
+  '[{"from":[{"ipBlock":{"cidr":"10.45.0.0/16"}}],"ports":[{"port":9000,"protocol":"TCP"}]}]' \
+  "$(jq -scS '[.[] | select(.kind == "NetworkPolicy" and .metadata.name == "ohmlab-storage-core") | .spec.ingress[1:][]]' <<<"$k3s")"
+check "k3s: the first rule still admits the controller only" \
+  '["ohmlab-system app.kubernetes.io/component=storage,app.kubernetes.io/name=ohmlab-controller"]' "$(admitted "$k3s" ohmlab-storage-core)"
+check "without a claim of the nodes, the store admits no address" '1' \
+  "$(jq -s '[.[] | select(.kind == "NetworkPolicy" and .metadata.name == "ohmlab-storage-core") | .spec.ingress | length] | .[0]' <<<"$core")"
+check "the nodes' claim is not in the tenant tier's policy" '1' \
+  "$(jq -s '[.[] | select(.kind == "NetworkPolicy" and .metadata.name == "ohmlab-storage-tenant") | .spec.ingress | length] | .[0]' <<<"$tenant")"
+if err=$(helm template s "$CHART" -f "$work/core.json" -f "$work/k3s.yaml" --set stores.rustfs-backups.hostSources=null 2>&1 >/dev/null); then
+  echo "FAIL a claim of the nodes with no store address is refused: the chart rendered"; fail=1
+else
+  check "a claim of the nodes needs the store's hostAccess.sources" "yes" \
+    "$(grep -qF "storage claim k3s.etcd: hostAccess needs the store rustfs-backups's hostAccess.sources" <<<"$err" && echo yes)"
+fi
 
 exit "$fail"
