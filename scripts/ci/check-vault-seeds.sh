@@ -34,7 +34,8 @@ source "$ROOT/scripts/lib/instances.sh"
 #   {{ with get .Secrets "<claim>" }}{{ dig "<k>" "" . }}[{{ else }}<a text>]{{ end }}
 # reads a storage claim's key where the data has the claim, else its fallback.
 # A path that ends in /s3 is a claim's record, which the controller's storage
-# target writes, not a seed: its reads are <claim>.<one of the record's keys>.
+# target writes, not a seed: its reads are <claim>.<one of the record's keys>,
+# buckets being the replicator's list.
 # A secret without templates needs its path seeded, unless it is a record.
 # Returns 1 when the files cannot be read.
 seed_reads() {
@@ -77,7 +78,7 @@ seed_reads() {
           elif $c[2] then ($c[2] | keys_read)
           else [] end
       else keys_read end;
-    def record_keys: ["accessKey", "secretKey", "endpoint", "region", "pathStyle", "bucket", "ca"];
+    def record_keys: ["accessKey", "secretKey", "endpoint", "region", "pathStyle", "bucket", "ca", "buckets"];
     [ .[] as $r
       | ($seeds[0] | map(select(.path == $r.path)) | first) as $seed
       | (($r.path // "") | endswith("/s3")) as $record

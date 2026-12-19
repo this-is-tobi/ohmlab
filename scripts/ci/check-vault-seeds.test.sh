@@ -109,6 +109,8 @@ check "a claim's record serves the claim's keys" 0 \
 check "a key a claim's record does not have is refused" 1 \
   "$(reads $r s $record '{{ get .Secrets "pg" | dig "password" "" }}')" -- "$record is a claim's record: pg.password is not one of its keys"
 check "a claim's record read without templates passes" 0 "$(reads $r s $record)"
+check "a store record's replicator reads its bucket list" 0 \
+  "$(reads $r s $record '{{ get .Secrets "replicator" | dig "buckets" "" }}')" -- '1 key(s) read'
 
 # The loop reports what it cannot read rather than passing.
 check "a secret that did not render fails, and no ok line follows" 1 "$(jq -cn '{label: "dev/tenant/x", fail: "does not render: boom"}')" -- 'FAIL dev/tenant/x: does not render: boom'

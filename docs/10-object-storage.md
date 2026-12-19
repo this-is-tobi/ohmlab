@@ -185,7 +185,7 @@ A bucket that holds less than half of the objects its replica holds fails the ru
    2. A lifecycle rule that expires noncurrent versions after 30 days, and incomplete multipart uploads after a day.
    3. A key of its own for the job, which can list, read, write and delete objects, and nothing else: no deleting a version, no lifecycle, versioning or policy change. A cluster that is taken over then cannot erase its own history faster than the lifecycle does.
    4. The owner's own access kept, to manage the bucket.
-   5. The key written into Vault, at `<ohmlab mount>/platforms/<env>/core/<store app>/replica`, as `accessKey` and `secretKey`.
+   5. The key written into Vault, at `<ohmlab mount>/platforms/<env>/core/<store app>/replica`, as `accessKey` and `secretKey`. The instance seeds that path with two empty placeholders; what you write there is never overwritten.
 
    On Scaleway, a bucket policy allows only what it lists ("Deny statements are therefore useless", version `2023-04-17`), and the job's IAM application needs Object Storage read and write in the project as well. The bucket policy gives the owner's user everything and the application exactly eight actions:
 
