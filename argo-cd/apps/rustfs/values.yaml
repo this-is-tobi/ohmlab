@@ -67,14 +67,14 @@ rustfs:
     dataStorageSize: 500Gi
     logStorageSize: 1Gi
 
-  # Working set stays around 120-250Mi; a 1Gi request only skewed
-  # scheduling on busy nodes.
+  # Working set stays around 120-250Mi and an idle store uses a few
+  # millicores: larger requests only skewed scheduling on busy nodes.
   resources:
     limits:
       cpu: "1"
       memory: 2Gi
     requests:
-      cpu: 500m
+      cpu: 100m
       memory: 384Mi
 
   # Pod Security restricted wants a seccomp profile set, at the pod level or
