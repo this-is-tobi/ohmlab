@@ -42,6 +42,19 @@ app "$r" dev/tenant/gitea "$S" gitea
 app "$r" preprod/tenant/gitea "$S" gitea
 check "a namespace two Applications deploy to is refused" 1 "FAIL $S: namespace gitea is the destination of dev/tenant/gitea and preprod/tenant/gitea" "$r"
 
+# A namespace of the cluster itself belongs to no Application: different apps
+# deploy there (the CNI, k3s's own settings), the same app twice still collides.
+r="$work/system"
+app "$r" nonprod/core/cilium "$S" kube-system
+app "$r" nonprod/core/k3s "$S" kube-system
+check "different apps share kube-system" 0 "ok   $S: 2 app(s)" "$r"
+app "$r" prod/core/cilium "$S" kube-system
+check "the same app twice in kube-system is refused" 1 "FAIL $S: namespace kube-system is the destination of nonprod/core/cilium and prod/core/cilium" "$r"
+r="$work/system-other"
+app "$r" nonprod/core/gitea "$S" gitea
+app "$r" nonprod/core/other "$S" gitea
+check "a namespace of the instance's own is still one app's" 1 "FAIL $S: namespace gitea is the destination of nonprod/core/gitea and nonprod/core/other" "$r"
+
 r="$work/clusterrole"
 app "$r" dev/tenant/homepage "$S" dev-homepage ClusterRole/homepage
 app "$r" preprod/tenant/homepage "$S" preprod-homepage ClusterRole/homepage

@@ -48,4 +48,4 @@ The instances of one cluster share one trust domain. Give an instance a cluster 
 
 ## What CI checks
 
-`check-shared-clusters.sh` reads the render of every instance and refuses, on each cluster, two Applications with one namespace and two that render one cluster-scoped object (a kind the API serves cluster-wide, or that a CRD of any instance declares so). It compares clusters by their server string, so give each cluster one ([one server string per cluster](50-remote-clusters.md#one-server-string-per-cluster)).
+`check-shared-clusters.sh` reads the render of every instance and refuses, on each cluster, two Applications with one namespace (a namespace of the cluster itself, `kube-system` and the like, is shared by apps of different names: the CNI, the k3s app) and two that render one cluster-scoped object (a kind the API serves cluster-wide, or that a CRD of any instance declares so). It compares clusters by their server string, so give each cluster one ([one server string per cluster](50-remote-clusters.md#one-server-string-per-cluster)).
