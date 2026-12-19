@@ -1,0 +1,3 @@
+# The Secret k3s uploads its etcd snapshots with (argo-cd/apps/k3s/values.yaml):
+# the claim's record gives it everything; nothing to set.
+{}

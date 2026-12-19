@@ -1,0 +1,72 @@
+# k3s's own settings that live in the cluster, in kube-system: for now the
+# Secret its etcd snapshots upload with. The snapshots go to the object
+# storage's etcd claim (docs/10-object-storage.md): the claim's record is
+# read from Vault, and k3s picks the Secret up when it takes a snapshot.
+# k3s itself is switched to it by the servers' flags (ansible, k3sEtcdS3).
+vso:
+  extraObjects:
+  # Its own account: Cilium's VSO account in this namespace is `vso`, and each
+  # app's Vault role is bound to the one account it needs.
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: k3s-vso
+  # How every VaultAuth logs in: the method and mount the instance's manager
+  # gives (global.ohmlab.vault.auth, jwt for an instance that reads another
+  # instance's Vault), else kubernetes.
+  vaultAuthDefaults:
+    method: '{{ dig "ohmlab" "vault" "auth" "method" "kubernetes" (.Values.global | default dict) }}'
+    mount: '{{ dig "ohmlab" "vault" "auth" "mount" "kubernetes" (.Values.global | default dict) }}'
+  vaultAuth:
+    default:
+      login:
+        role: k3s
+        serviceAccount: k3s-vso
+        audiences: [vault]
+  vaultStaticSecretDefaults:
+    mount: '{{ dig "ohmlab" "vault" "mount" "" (.Values.global | default dict) }}'
+  vaultStaticSecrets:
+    # The etcd claim's record, <pathPrefix>/k3s/s3, key etcd, as the keys k3s
+    # reads from a Secret of this type (its flags' names without --): that
+    # Secret is what --etcd-s3-config-secret names, and k3s ignores every other
+    # S3 flag beside it.
+    etcdS3:
+      enabled: '{{ dig "ohmlab" "storage" "etcd" "enabled" false (.Values.global | default dict) }}'
+      type: kv-v2
+      path: '{{ with dig "ohmlab" "vault" "pathPrefix" "" (.Values.global | default dict) }}{{ . }}/k3s/s3{{ end }}'
+      vaultAuthRef: k3s-vso-default # gitleaks:allow
+      refreshAfter: 1h
+      hmacSecretData: true
+      destination:
+        name: k3s-etcd-s3
+        create: true
+        type: etcd.k3s.cattle.io/s3-config-secret
+        transformation:
+          excludeRaw: true
+          excludes:
+          - ".*"
+          templates:
+            # host:port: k3s adds the scheme (https, as the store's certificate is the one it trusts).
+            etcd-s3-endpoint:
+              text: '{{ get .Secrets "etcd" | dig "endpoint" "" | trimPrefix "https://" }}'
+            # The store's CA, which k3s adds to what it trusts for this endpoint.
+            etcd-s3-endpoint-ca:
+              text: '{{ get .Secrets "etcd" | dig "ca" "" }}'
+            etcd-s3-access-key:
+              text: '{{ get .Secrets "etcd" | dig "accessKey" "" }}'
+            etcd-s3-secret-key:
+              text: '{{ get .Secrets "etcd" | dig "secretKey" "" }}'
+            etcd-s3-bucket:
+              text: '{{ get .Secrets "etcd" | dig "bucket" "" }}'
+            etcd-s3-region:
+              text: '{{ get .Secrets "etcd" | dig "region" "" }}'
+            # The in-cluster store has no bucket subdomains (the record says
+            # pathStyle true, and a record without the key is read the same
+            # way); a cloud S3's record says false, and its buckets are
+            # addressed as subdomains.
+            etcd-s3-bucket-lookup-type:
+              text: '{{ if eq (get .Secrets "etcd" | dig "pathStyle" true | toString) "false" }}dns{{ else }}path{{ end }}'
+            # S3 retention counts the snapshots of every server together (each
+            # keeps 5 of its own locally): 5 per control-plane server of three.
+            etcd-s3-retention:
+              text: "15"
