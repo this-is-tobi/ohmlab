@@ -20,8 +20,9 @@ type policyDocument struct {
 
 // An app key never removes object versions or changes its bucket's
 // configuration: lifecycle and versioning belong to whoever runs the store.
-// Action names are RustFS's (crates/policy/src/policy/action.rs): it refuses
-// AWS's s3:PutLifecycleConfiguration and names it s3:PutBucketLifecycle.
+// Action names are RustFS's (crates/policy/src/policy/action.rs): 1.0 refuses
+// AWS's s3:PutLifecycleConfiguration and names it s3:PutBucketLifecycle; 1.1
+// takes the latter too, and stores it under AWS's name (see actionAliases).
 var deniedActions = []string{
 	"s3:BypassGovernanceRetention",
 	"s3:DeleteBucket",
@@ -104,6 +105,10 @@ func SamePolicy(a, b []byte) bool {
 
 var setKeys = []string{"Action", "NotAction", "Resource", "NotResource"}
 
+// actionAliases maps the name a store may keep an action under to the one the
+// policy is written with, so a store that renames it is not seen as drifted.
+var actionAliases = map[string]string{"s3:PutLifecycleConfiguration": "s3:PutBucketLifecycle"}
+
 func canonicalPolicy(doc []byte) ([]byte, error) {
 	var v map[string]any
 	if err := json.Unmarshal(doc, &v); err != nil {
@@ -127,7 +132,11 @@ func canonicalPolicy(doc []byte) ([]byte, error) {
 		}
 		for _, k := range setKeys {
 			if x, ok := m[k]; ok {
-				m[k] = stringSet(x)
+				set := stringSet(x)
+				if k == "Action" || k == "NotAction" {
+					set = aliased(set)
+				}
+				m[k] = set
 			}
 		}
 		dropEmpty(m)
@@ -141,6 +150,18 @@ func canonicalPolicy(doc []byte) ([]byte, error) {
 	v["Statement"] = canon
 	dropEmpty(v)
 	return json.Marshal(v)
+}
+
+func aliased(set []string) []string {
+	out := make([]string, len(set))
+	for i, a := range set {
+		if to, ok := actionAliases[a]; ok {
+			a = to
+		}
+		out[i] = a
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func stringSet(x any) []string {

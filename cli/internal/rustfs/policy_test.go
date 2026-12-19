@@ -63,6 +63,8 @@ func TestSamePolicy(t *testing.T) {
 	  {"Effect":"Allow","Resource":["arn:aws:s3:::b/*"],"Action":["s3:PutObject","s3:ListMultipartUploadParts","s3:GetObject","s3:DeleteObject","s3:AbortMultipartUpload"]},
 	  {"Effect":"Deny","Resource":["arn:aws:s3:::b/*","arn:aws:s3:::b"],"Action":["s3:ResetBucketReplicationState","s3:PutReplicationConfiguration","s3:PutBucketVersioning","s3:PutBucketPolicy","s3:PutBucketObjectLockConfiguration","s3:PutBucketLifecycle","s3:PutBucketEncryption","s3:ForceDeleteBucket","s3:DeleteObjectVersion","s3:DeleteBucketPolicy","s3:DeleteBucket","s3:BypassGovernanceRetention"]}
 	],"Version":"2012-10-17"}`
+	// RustFS 1.1 stores the lifecycle action under AWS's name, whatever it was sent as.
+	awsLifecycle := strings.Replace(shuffled, `"s3:PutBucketLifecycle"`, `"s3:PutLifecycleConfiguration"`, 1)
 	withCondition := strings.Replace(shuffled, `"Effect":"Deny",`, `"Effect":"Deny","Condition":{"Bool":{"aws:SecureTransport":"false"}},`, 1)
 	tests := []struct {
 		name string
@@ -71,6 +73,7 @@ func TestSamePolicy(t *testing.T) {
 	}{
 		{"the same document", doc, doc, true},
 		{"another layout, the same statements", doc, []byte(shuffled), true},
+		{"the lifecycle action under AWS's name", doc, []byte(awsLifecycle), true},
 		{"another bucket", doc, other, false},
 		{"another access", doc, readOnly, false},
 		{"an extra condition", doc, []byte(withCondition), false},
