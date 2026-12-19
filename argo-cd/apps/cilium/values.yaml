@@ -313,13 +313,15 @@ cilium:
         enabled: true
 
   # --- Agent ---
+  # Heap, BPF maps (charged to this cgroup) and the mapped binary reached
+  # ~470Mi of a 512Mi limit.
   resources:
     requests:
       cpu: 100m
-      memory: 128Mi
+      memory: 256Mi
     limits:
       cpu: 1000m
-      memory: 512Mi
+      memory: 768Mi
 
   # --- Hubble (observability) ---
   hubble:
