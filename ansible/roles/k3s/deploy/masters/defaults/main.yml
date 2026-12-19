@@ -3,3 +3,9 @@
 k3sSystemdDir: /etc/systemd/system
 k3sExtraServerArgs: ""
 k3sExtraStorageArgs: ""
+
+# Etcd snapshots to the object storage (see the example inventory's k3s.yml):
+# the servers' hosts file maps the store's name to its fixed Service address.
+k3sEtcdS3: false
+k3sEtcdS3Host: ""
+k3sEtcdS3IP: ""
