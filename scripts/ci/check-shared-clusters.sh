@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Instances that share a cluster do not collide: on each destination server,
-# no two Applications deploy to one namespace, and no two render the same
+# no two Applications deploy to one namespace (but for the cluster's own,
+# kube-system and the like, where apps of different names share it: the CNI,
+# k3s's own settings), and no two render the same
 # cluster-scoped object (a ClusterRole, a webhook, a CRD...), which each one's
 # sync would take from the other. What their projects cannot tell, as the
 # projects allow each instance its own namespaces only.
@@ -30,6 +32,9 @@ CustomResourceDefinition APIService MutatingWebhookConfiguration ValidatingWebho
 ValidatingAdmissionPolicyBinding MutatingAdmissionPolicy MutatingAdmissionPolicyBinding PriorityClass RuntimeClass
 IngressClass GatewayClass CertificateSigningRequest FlowSchema PriorityLevelConfiguration'
 
+# The cluster's own namespaces: no Application owns them.
+SYSTEM_NAMESPACES='kube-system kube-public kube-node-lease'
+
 shopt -s nullglob
 dests=("$dir"/*/*/*.destination)
 if [ ${#dests[@]} -eq 0 ]; then
@@ -50,7 +55,7 @@ out=$(
     while IFS= read -r object; do
       [ -n "$object" ] && printf 'O\t%s\t%s\t%s\n' "$server" "$id" "$object"
     done <"$u"
-  done | awk -F'\t' -v builtin="$(tr '\n' ' ' <<<"$BUILTIN")" -v scopes="$(tr '\n' ';' <<<"$scopes")" '
+  done | awk -F'\t' -v builtin="$(tr '\n' ' ' <<<"$BUILTIN")" -v scopes="$(tr '\n' ';' <<<"$scopes")" -v sysnames="$SYSTEM_NAMESPACES" '
     function owners(list,   n, a, i, s) {
       n = split(list, a, " ")
       s = a[1]
@@ -62,11 +67,16 @@ out=$(
       for (i = 1; i <= n; i++) cluster[b[i]] = 1
       n = split(scopes, sc, ";")
       for (i = 1; i <= n; i++) if (split(sc[i], kv, " ") == 2 && kv[2] == "Cluster") cluster[kv[1]] = 1
+      n = split(sysnames, sy, " ")
+      for (i = 1; i <= n; i++) sysns[sy[i]] = 1
     }
     $1 == "D" {
       apps[$2]++
       if ($4 == "") next
       k = $2 SUBSEP $4
+      # A namespace of the cluster itself belongs to no Application: apps of
+      # different names share it, the same app twice still collides.
+      if ($4 in sysns) { n = split($3, path, "/"); k = k SUBSEP path[n] }
       if (!((k, $3) in seen_ns)) { seen_ns[k, $3] = 1; ns[k] = ns[k] (ns[k] == "" ? "" : " ") $3; nns[k]++ }
     }
     $1 == "O" {
