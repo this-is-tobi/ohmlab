@@ -646,21 +646,31 @@ vault:
       options:
         version: 2
   startupSecrets: []
+  # Vault idles under 0.1 core and its sidecars at a few millicores; vault
+  # also sizes the config-templating init container. prometheusExporter
+  # replaces the operator's default (a 100m request) whole, limits included.
   resources:
     vault:
       limits:
         cpu: "1"
         memory: 1Gi
       requests:
-        cpu: 500m
+        cpu: 150m
         memory: 512Mi
     bankVaults:
       limits:
         cpu: 100m
         memory: 128Mi
       requests:
-        cpu: 50m
+        cpu: 10m
         memory: 64Mi
+    prometheusExporter:
+      limits:
+        cpu: 200m
+        memory: 128Mi
+      requests:
+        cpu: 10m
+        memory: 32Mi
   # Merged by container name into the operator-generated vault-configurer pod
   # (spec.vaultConfigurerPodSpec). resources.bankVaults above sizes both that
   # pod and the unseal sidecar inside every Vault pod, so raising it there
