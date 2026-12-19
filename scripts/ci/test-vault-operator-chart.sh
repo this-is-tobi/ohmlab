@@ -80,6 +80,15 @@ got=$(argo_paths longhorn)
 want="ohmlab/data/platforms/+/core/longhorn,example/data/platforms/+/tenant/longhorn,ohmlab/data/platforms/+/core/longhorn/s3,example/data/platforms/+/tenant/longhorn/s3"
 [ "$got" = "$want" ] || fail "the longhorn policy must read its own path and its volumes claim's record in both tiers, got '$got'"
 
+# k3s reads one record, its etcd claim's, in the core tier only (its snapshots
+# are the control plane's), through a service account of its own in kube-system:
+# Cilium's role is bound to `vso` there, and neither may read the other's path.
+got=$(argo_paths k3s)
+[ "$got" = "ohmlab/data/platforms/+/core/k3s/s3" ] || fail "the k3s policy must read its etcd claim's record in the core tier only, got '$got'"
+got=$(yq -o=json -I=0 'select(.kind == "Vault") | .spec.externalConfig.auth[].roles' "$work/bare.yaml" \
+  | jq -r '.[] | select(.name == "k3s") | [.bound_service_account_names[], .bound_service_account_namespaces[], .policies[]] | join(" ")')
+[ "$got" = "k3s-vso kube-system k3s" ] || fail "the k3s role must be bound to k3s-vso in kube-system and carry its policy, got '$got'"
+
 # A cluster that reads a remote Vault runs VSO alone: no bank-vaults operator,
 # no Vault and no seeds; its default connection is the hub's route, with a CA
 # Secret only when the values give one.

@@ -453,6 +453,13 @@ vault:
         path "{{ .kvMount }}/data/platforms/+/tenant/traefik-dashboard" {
           capabilities = ["read", "list"]
         }
+    # The Secret k3s uploads its etcd snapshots with: its etcd claim's record,
+    # in the core tier only.
+    - name: k3s
+      rules: |
+        path "{{ .systemMount }}/data/platforms/+/core/k3s/s3" {
+          capabilities = ["read"]
+        }
     - name: hubble
       rules: |
         path "{{ .systemMount }}/data/platforms/+/core/hubble" {
@@ -601,6 +608,14 @@ vault:
         bound_service_account_namespaces: [traefik]
         audience: vault
         policies: [traefik, traefik-dashboard]
+        ttl: 1h
+      - name: k3s
+        # VSO service account of the k3s app, for the S3 settings Secret of
+        # the etcd snapshots only; Cilium's, beside it, is `vso`.
+        bound_service_account_names: [k3s-vso]
+        bound_service_account_namespaces: [kube-system]
+        audience: vault
+        policies: [k3s]
         ttl: 1h
       - name: cilium
         # VSO service account in kube-system, for the Hubble UI oauth2-proxy

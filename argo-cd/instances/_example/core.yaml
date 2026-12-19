@@ -165,6 +165,14 @@ apps:
   enabled: "false"
   syncWave: 60
 
+  # The Secret k3s uploads its etcd snapshots with, from the storage's etcd
+  # claim (docs/10-object-storage.md#etcd-snapshots). Needs vault-operator, and
+  # the servers started with ansible's k3sEtcdS3.
+- app: k3s
+  enabled: "false"
+  namespace: kube-system
+  syncWave: 60
+
   # ---------------------------------------------------------------------------
   # Tier-flexible apps — also listed in tenant.yaml; enable in only ONE tier.
   # ---------------------------------------------------------------------------
