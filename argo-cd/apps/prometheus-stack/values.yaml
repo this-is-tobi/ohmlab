@@ -66,10 +66,23 @@ kube-prometheus-stack:
       - action: drop
         sourceLabels: [__name__]
         regex: (rest_client_rate_limiter_duration_seconds|csi_operations_seconds)_bucket
+      # Same for what the shared registry adds on the masters and the kubelet's
+      # own timing histograms: constant feature-gate flags, OpenAPI and
+      # watch-cache bookkeeping, work-queue and client size histograms.
+      - action: drop
+        sourceLabels: [__name__]
+        regex: (kubernetes_feature_enabled|watch_cache_capacity|apiextensions_openapi_v[23]_regeneration_count|(workqueue_work|kubelet_http_requests|kubeproxy_network_programming|scheduler_plugin_execution)_duration_seconds_bucket|volume_operation_total_seconds_bucket|rest_client_(request|response)_size_bytes_bucket)
+      # The probe duration histogram is the largest family of this endpoint;
+      # prober_probe_total, which the dashboards read, stays.
+      probesMetricRelabelings:
+      - action: drop
+        sourceLabels: [__name__]
+        regex: prober_probe_duration_seconds_bucket
   # The apiserver is the largest job (~40 % of the head). The rules and the
   # apiserver dashboard read only apiserver_request_sli_duration_seconds;
-  # these histograms' buckets are read by nothing (their _sum/_count stay).
-  # Lists replace, so the chart's own default bucket drop is restated first.
+  # the other histograms' buckets and the per-resource list, cache and
+  # watch-cache counters are read by nothing (the _sum/_count stay).
+  # Lists replace, so the chart's own default bucket drops are restated first.
   kubeApiServer:
     serviceMonitor:
       metricRelabelings:
@@ -77,8 +90,14 @@ kube-prometheus-stack:
         sourceLabels: [__name__, le]
         regex: (etcd_request|apiserver_request_slo|apiserver_request_sli|apiserver_request)_duration_seconds_bucket;(0\.15|0\.2|0\.3|0\.35|0\.4|0\.45|0\.6|0\.7|0\.8|0\.9|1\.25|1\.5|1\.75|2|3|3\.5|4|4\.5|6|7|8|9|15|20|40|45|50)(\.0)?
       - action: drop
+        sourceLabels: [__name__, le]
+        regex: apiserver_watch_events_dispatch_duration_seconds_bucket;(0\.0005|0\.005|0\.025|0\.05|0\.25|0\.5|2\.5)
+      - action: drop
         sourceLabels: [__name__]
-        regex: (etcd_request_duration_seconds|apiserver_request_duration_seconds|apiserver_watch_list_duration_seconds|apiserver_request_body_size_bytes|apiserver_watch_cache_read_wait_seconds|apiserver_response_sizes)_bucket
+        regex: (etcd_request_duration_seconds|apiserver_request_duration_seconds|apiserver_watch_list_duration_seconds|apiserver_request_body_size_bytes|apiserver_watch_cache_read_wait_seconds|apiserver_response_sizes|apiserver_watch_events_sizes|apiserver_admission_controller_admission_duration_seconds|apiserver_flowcontrol_request_execution_seconds|apiserver_flowcontrol_priority_level_request_utilization|workqueue_work_duration_seconds|scheduler_plugin_execution_duration_seconds|rest_client_request_size_bytes|rest_client_response_size_bytes)_bucket
+      - action: drop
+        sourceLabels: [__name__]
+        regex: (kubernetes_feature_enabled|watch_cache_capacity|etcd_bookmark_total|apiextensions_openapi_v[23]_regeneration_count|apiserver_storage_consistency_checks_total|apiserver_(storage|cache)_list_(total|fetched_objects_total|evaluated_objects_total|returned_objects_total)|apiserver_watch_cache_(resource_version|initializations_total|events_dispatched_total))
   prometheusOperator:
     resources:
       requests:
