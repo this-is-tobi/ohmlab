@@ -37,9 +37,10 @@ gitea:
   # Exposed via Gateway API HTTPRoute (gateway.routes) — no Ingress.
   ingress:
     enabled: false
+  # Idles near 20m; the limit takes starts and bursts.
   resources:
     requests:
-      cpu: 250m
+      cpu: 50m
       memory: 512Mi
     limits:
       cpu: 1000m
@@ -242,12 +243,14 @@ valkey:
   podSecurityContext:
     seccompProfile:
       type: RuntimeDefault
+  # Runs steadily near 70m; at a 250m limit a sixth of the periods it ran
+  # in were throttled.
   resources:
     requests:
-      cpu: 50m
+      cpu: 100m
       memory: 64Mi
     limits:
-      cpu: 250m
+      cpu: 500m
       memory: 256Mi
 
 cnpg:
