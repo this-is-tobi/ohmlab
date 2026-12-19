@@ -91,12 +91,14 @@ argo-cd:
       env:
       - name: REDIS_EXPORTER_DISABLE_SCRAPE_ENDPOINT
         value: "true"
+      # Scrapes come in bursts: at a 100m limit, two thirds of the periods it
+      # ran in were throttled.
       resources:
         requests:
           cpu: 10m
           memory: 16Mi
         limits:
-          cpu: 100m
+          cpu: 250m
           memory: 64Mi
     # On by default: every client of this Redis is set up by this chart, and
     # the namespace CA needs only cert-manager (false turns it off).
@@ -137,12 +139,14 @@ argo-cd:
           secretKeyRef:
             name: '{{ if and .Values.redis.existingSecret (not .Values.redisSecretInit.enabled) }}{{ .Values.redis.existingSecret }}{{ else }}argocd-redis{{ end }}'
             key: auth
+      # Each reload starts redis-cli and a TLS handshake: at a 50m limit
+      # nearly every period it ran in was throttled.
       resources:
         requests:
           cpu: 5m
           memory: 8Mi
         limits:
-          cpu: 50m
+          cpu: 250m
           memory: 32Mi
       securityContext:
         runAsNonRoot: true
@@ -453,9 +457,10 @@ argo-cd:
         enabled: true
   controller:
     replicas: 1
+    # Idles at a few millicores; the limit takes reconcile bursts.
     resources:
       requests:
-        cpu: 250m
+        cpu: 50m
         memory: 512Mi
       limits:
         cpu: 1000m
