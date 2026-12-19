@@ -112,6 +112,19 @@ check "a claim's record read without templates passes" 0 "$(reads $r s $record)"
 check "a store record's replicator reads its bucket list" 0 \
   "$(reads $r s $record '{{ get .Secrets "replicator" | dig "buckets" "" }}')" -- '1 key(s) read'
 
+# Filters that only reshape the value they are given (a prefix off, one word
+# for another, a value as text) read nothing more.
+check "a trimPrefix reads its key" 0 \
+  "$(reads $r s $record '{{ get .Secrets "etcd" | dig "endpoint" "" | trimPrefix "https://" }}')" -- '1 key(s) read'
+check "a key a record does not have is refused through a trimPrefix" 1 \
+  "$(reads $r s $record '{{ get .Secrets "etcd" | dig "password" "" | trimPrefix "https://" }}')" -- "$record is a claim's record: etcd.password is not one of its keys"
+check "toString and replace read their key" 0 \
+  "$(reads $r s $record '{{ get .Secrets "etcd" | dig "pathStyle" "true" | toString | replace "true" "path" | replace "false" "dns" }}')" -- '1 key(s) read'
+check "a filter the check does not know cannot be followed" 1 "$(reads $r s $record '{{ get .Secrets "etcd" | dig "endpoint" "" | upper }}')" -- "$cannot"
+check "a trimPrefix whose argument is not a string cannot be followed" 1 "$(reads $r s $record '{{ get .Secrets "etcd" | dig "endpoint" "" | trimPrefix (get .Secrets "other") }}')" -- "$cannot"
+check "a condition on a get cannot be followed" 1 \
+  "$(reads $r s $record '{{ if eq (get .Secrets "etcd" | dig "pathStyle" "true" | toString) "false" }}dns{{ else }}path{{ end }}')" -- "$cannot"
+
 # The loop reports what it cannot read rather than passing.
 check "a secret that did not render fails, and no ok line follows" 1 "$(jq -cn '{label: "dev/tenant/x", fail: "does not render: boom"}')" -- 'FAIL dev/tenant/x: does not render: boom'
 if grep -q '^ok' <<<"$("$SCRIPT" --reads "$work/reads.json" "$work/seeds.json" hub 2>&1)"; then
