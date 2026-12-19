@@ -589,9 +589,8 @@ smetrics() {
 s3_reported_ready() { local m; m=$(smetrics) || return 1; grep -q '^ohmlab_object_ready{.*name="ohmlab-app1-pg".*target="storage"} 1$' <<<"$m"; }
 eventually 90 "ohmlab-app1-pg reported ready after the rollout" s3_reported_ready
 [ "$(record app1 | jq -r '.metadata.version')" = "$record_v" ] || fail "the rollout wrote a record"
-if grep '^ohmlab_backend_writes_total{.*target="storage"' <<<"$(smetrics)" | grep -qv ' 0$'; then
-  fail "the new storage process wrote to the store or to Vault"
-fi
+moved=$(grep '^ohmlab_backend_writes_total{.*target="storage"' <<<"$(smetrics)" | grep -v ' 0$' || true)
+[ -z "$moved" ] || fail "the new storage process wrote to the store or to Vault: $(tr '\n' ' ' <<<"$moved")"
 
 step "probes and metrics"
 # The pod that leads (the identity is "<pod>_<uuid>"); an old one may still be terminating.
