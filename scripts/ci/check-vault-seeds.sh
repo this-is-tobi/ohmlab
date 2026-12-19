@@ -29,7 +29,8 @@ source "$ROOT/scripts/lib/instances.sh"
 #   get .Secrets "<k>" [| default dict] [| dig "<k2>"... "<default>"] [| <filter>]...
 #   .Secrets.<k>[.<k2>...] [| <filter>]...
 #   printf "<format>" with such gets in parentheses, and strings, as arguments
-# where a filter is default "<s>", b64dec, trim or toJson, and any other fails,
+# where a filter is default "<s>", trimPrefix "<s>", replace "<s>" "<s>",
+# b64dec, trim, toJson or toString, and any other fails,
 # naming the secret: it could read keys this check does not see. A whole text
 #   {{ with get .Secrets "<claim>" }}{{ dig "<k>" "" . }}[{{ else }}<a text>]{{ end }}
 # reads a storage claim's key where the data has the claim, else its fallback.
@@ -41,7 +42,7 @@ source "$ROOT/scripts/lib/instances.sh"
 seed_reads() {
   jq -r --slurpfile seeds "$2" --arg hub "$3" --arg prefix "${4:-}" '
     def lit: "\"(?:[^\"\\\\]|\\\\.)*\"";
-    def filters: "(?:\\s*\\|\\s*(?:default\\s+" + lit + "|b64dec|trim|toJson))*";
+    def filters: "(?:\\s*\\|\\s*(?:default\\s+" + lit + "|trimPrefix\\s+" + lit + "|replace\\s+" + lit + "\\s+" + lit + "|b64dec|trim|toJson|toString))*";
     def get_re: "get\\s+\\.Secrets\\s+(" + lit + ")(?:\\s*\\|\\s*default\\s+dict)?((?:\\s*\\|\\s*dig(?:\\s+" + lit + ")+)?)" + filters;
     def field_re: "\\.Secrets((?:\\.[A-Za-z_][A-Za-z0-9_]*)+)" + filters;
     # The key path of a get_re match (the last argument of dig is its
