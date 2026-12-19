@@ -1,0 +1,50 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+# A target that has been unavailable for 30m fires; one that recovered inside
+# that time does not.
+- interval: 1m
+  input_series:
+  - series: 'longhorn_backup_target_status{backup_target="default", condition="unavailable", condition_reason="Unavailable"}'
+    values: '1x40'
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: OhmlabLonghornBackupTargetUnavailable
+    exp_alerts: []
+  - eval_time: 35m
+    alertname: OhmlabLonghornBackupTargetUnavailable
+    exp_alerts:
+    - exp_labels: {severity: warning, backup_target: default}
+      exp_annotations:
+        summary: Longhorn's backup target default is unavailable
+        description: "Longhorn cannot reach its backup target default: no volume backup runs and none can be restored. Check the target's URL and credential Secret in Longhorn's backup target page, the manager pods' egress to the store and the store's own pods."
+- interval: 1m
+  input_series:
+  - series: 'longhorn_backup_target_status{backup_target="default", condition="unavailable", condition_reason="Unavailable"}'
+    values: '1x10 0x30'
+  alert_rule_test:
+  - eval_time: 35m
+    alertname: OhmlabLonghornBackupTargetUnavailable
+    exp_alerts: []
+# A volume whose newest backup is over 26 hours old fires after 15m; a volume
+# whose backup is 20 hours old does not; a volume that never had one (0) is not
+# in a backup group and stays quiet.
+- interval: 1m
+  input_series:
+  - series: 'longhorn_volume_last_backup_at{pvc_namespace="gitea", pvc="shared-storage", volume="pvc-a"}'
+    values: '3600x1680'
+  - series: 'longhorn_volume_last_backup_at{pvc_namespace="teleport", pvc="data", volume="pvc-b"}'
+    values: '0+60x1680'
+  - series: 'longhorn_volume_last_backup_at{pvc_namespace="crowdsec", pvc="db", volume="pvc-c"}'
+    values: '0x1680'
+  alert_rule_test:
+  - eval_time: 20h
+    alertname: OhmlabLonghornBackupStale
+    exp_alerts: []
+  - eval_time: 27h30m
+    alertname: OhmlabLonghornBackupStale
+    exp_alerts:
+    - exp_labels: {severity: warning, pvc_namespace: gitea, pvc: shared-storage}
+      exp_annotations:
+        summary: The newest backup of gitea/shared-storage is over 26 hours old
+        description: "No backup of the volume of gitea/shared-storage has completed for over 26 hours, while its recurring job is daily. Check the volume's recurring-job group label and the RecurringJob in Longhorn's UI, then the backup target's status."

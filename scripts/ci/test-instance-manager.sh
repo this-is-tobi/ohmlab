@@ -420,6 +420,16 @@ check "storage: vault-operator gets the store's root keys path, its claim and ba
   "{\"backup-utils\":{\"enabled\":true},\"global\":{\"ohmlab\":{\"storage\":{\"vault\":{\"bucket\":\"ohmlab-vault-operator-vault\",\"enabled\":true,\"endpoint\":\"$STORE\",\"pathStyle\":true,\"region\":\"us-east-1\"}}}},\"ohmlab\":{\"controller\":{\"storage\":{\"stores\":[{\"name\":\"rustfs-backups\",\"path\":\"$ROOTKEYS\"}]}}}}" \
   "$(app_values "$work/core-homelab.yaml" '{"app":"vault-operator"}' | jq -cS .)"
 check "storage: an app without a claim gets no values" "" "$(app_values "$work/core-homelab.yaml" '{"app":"homepage"}')"
+lh=$(app_values "$work/core-homelab.yaml" '{"app":"longhorn"}')
+check "storage: longhorn's claim" \
+  "{\"bucket\":\"ohmlab-longhorn-volumes\",\"enabled\":true,\"endpoint\":\"$STORE\",\"pathStyle\":true,\"region\":\"us-east-1\"}" \
+  "$(jq -cS '.global.ohmlab.storage.volumes' <<<"$lh")"
+check "storage: longhorn backs its volumes up to its bucket, with the claim's key" \
+  '{"credentialSecret":"longhorn-s3","url":"s3://ohmlab-longhorn-volumes@us-east-1/"}' "$(jq -cS '.backups.target' <<<"$lh")"
+check "storage: the claim's pods are the managers and the instance managers" \
+  '[{"app":"longhorn-manager"},{"longhorn.io/component":"instance-manager"}]' \
+  "$(claims_values core | jq -cS '.claims.longhorn.volumes.clients')"
+
 im tenant-homelab -f "$work/storage.yaml"
 check "storage: a tenant app's bucket is on the instance's mount" "homelab-gitea-pg" \
   "$(app_values "$work/tenant-homelab.yaml" '{"app":"gitea"}' | jq -r '.global.ohmlab.storage.pg.bucket')"
@@ -528,7 +538,7 @@ refuse_msg "a role naming no store is refused" 'storage.backups "x" is not a sto
 refuse_msg "a claim role other than backups or data is refused" 'storage.claims.gitea.pg.role "y" is not backups or data' "${S[@]}" --set storage.claims.gitea.pg.role=y
 refuse_msg "storage without instance.env is refused" "storage needs instance.env: it is a segment of every record's path" "${S[@]}" --set instance.env=
 refuse_msg "storage on an instance reading a hub's Vault is refused" "storage on an instance that reads another instance's Vault (vault.hub) is not supported yet" "${S[@]}" --set vault.hub=platform
-refuse_msg "an unknown wiring is refused" 'storage.claims.gitea.pg.wiring "cnpgg" is not cnpg, backup-utils or none' "${S[@]}" --set storage.claims.gitea.pg.wiring=cnpgg
+refuse_msg "an unknown wiring is refused" 'storage.claims.gitea.pg.wiring "cnpgg" is not cnpg, backup-utils, longhorn or none' "${S[@]}" --set storage.claims.gitea.pg.wiring=cnpgg
 refuse_msg "a chart registry as the default catalog is refused" 'storage needs a git or bundle default catalog: defaultCatalog "charts" is a chart registry' \
   "${S[@]}" --set-json "catalogs={\"charts\":\"$REGISTRY\"}" --set defaultCatalog=charts
 im storage-core-homelab -f "$work/storage.yaml" --set-json "catalogs=$bundles" --set defaultCatalog=bundle

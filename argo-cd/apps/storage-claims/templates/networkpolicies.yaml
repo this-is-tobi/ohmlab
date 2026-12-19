@@ -2,16 +2,19 @@
 {{- $admit := dict }}
 {{- range $app := include "storage-claims.apps" . | fromYamlArray }}
 {{- range $claim, $c := $app.claims }}
-{{- $_ := set $admit $c.store (append (get $admit $c.store | default list) (dict "namespace" $app.namespace "clients" $c.clients)) }}
+{{- /* clients: the labels of the pods that talk to the store, or a list of them for an app whose pods are of several kinds. */}}
+{{- $clients := ternary (list $c.clients) $c.clients (kindIs "map" $c.clients) }}
+{{- $_ := set $admit $c.store (append (get $admit $c.store | default list) (dict "namespace" $app.namespace "clients" $clients)) }}
 {{- /* Only with networkPolicies, and not for a claim whose namespace keeps its egress open (networkPolicy false): on pods no other egress policy selects, it would deny the rest of their egress. */}}
 {{- if and $.Values.networkPolicies (ne (toString $c.networkPolicy) "false") }}
 {{- $store := get $.Values.stores $c.store }}
+{{- range $i, $selector := $clients }}
 ---
 # The claim's pods reach the store, on top of the app's own policies.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: ohmlab-storage-{{ $claim }}
+  name: ohmlab-storage-{{ $claim }}{{ if $i }}-{{ $i }}{{ end }}
   namespace: {{ $app.namespace }}
   labels:
     ohmlab.fr/app-name: {{ $app.app | quote }}
@@ -19,7 +22,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      {{- toYaml $c.clients | nindent 6 }}
+      {{- toYaml $selector | nindent 6 }}
   policyTypes:
   - Egress
   egress:
@@ -33,6 +36,7 @@ spec:
     ports:
     - protocol: TCP
       port: {{ $store.port }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -61,12 +65,15 @@ spec:
   ingress:
   - from:
     {{- range $from }}
+    {{- $namespace := .namespace }}
+    {{- range .clients }}
     - namespaceSelector:
         matchLabels:
-          kubernetes.io/metadata.name: {{ .namespace }}
+          kubernetes.io/metadata.name: {{ $namespace }}
       podSelector:
         matchLabels:
-          {{- toYaml .clients | nindent 10 }}
+          {{- toYaml . | nindent 10 }}
+    {{- end }}
     {{- end }}
     {{- if eq $.Values.scope "core" }}
     - namespaceSelector:

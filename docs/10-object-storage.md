@@ -69,6 +69,7 @@ The catalog's registry is `storage.claims` in the [instance-manager's values](..
 | crowdsec | `pg` | 5Gi | `cnpg` |
 | mattermost | `pg` | 4Gi | `cnpg` |
 | coder, gitea, harbor, keycloak, mlflow, outline, prometheus-stack, sonarqube, vaultwarden | `pg` | 2Gi | `cnpg` |
+| longhorn | `volumes` | 10Gi | `longhorn` |
 | vault-operator | `vault` | 3Gi | `backup-utils` |
 
 `instance.yaml` overrides any field of a claim, and `enabled: false` turns it off:
@@ -89,11 +90,11 @@ For each tier, the instance-manager renders an Application `<instance>-storage-<
 An enabled claim gives its app, in the Application's inline values:
 
 - `global.ohmlab.storage.<claim>`: `enabled`, `bucket`, `endpoint`, `region` and `pathStyle`;
-- its wiring: `cnpg` turns the CNPG cluster's backups on with the store's endpoint, the bucket and the store's CA, and its monitoring, whose PodMonitor the backup alerts read (the Prometheus Operator's CRDs must exist); `backup-utils` turns the Vault snapshot job on.
+- its wiring: `cnpg` turns the CNPG cluster's backups on with the store's endpoint, the bucket and the store's CA, and its monitoring, whose PodMonitor the backup alerts read (the Prometheus Operator's CRDs must exist); `backup-utils` turns the Vault snapshot job on; `longhorn` sets Longhorn's default backup target to the claim's bucket (`backups.target`) and the app renders the Secret of the claim's key.
 
 The app's key is in its record, `<mount>/platforms/<env>/<scope>/<app>/s3`, one key per claim holding `accessKey`, `secretKey`, `endpoint`, `region`, `pathStyle`, `bucket` and `ca`. The storage target writes it, and the app's VaultStaticSecret reads it.
 
-The claims chart also renders the store's NetworkPolicy, `ohmlab-storage-<tier>` in the store's namespace. It admits each claim's pods and, from the core tier, the storage target, on the S3 port: a store with no policy of its own admits no one else. With `storage.networkPolicies: true`, it renders as well the egress policies from each claim's pods to the store, for an instance whose apps deny egress by default (`networkPolicy.enabled`). On a pod that no other egress policy selects, the claim's would deny the rest of its egress, DNS and the API server included: it is off by default, and CI fails a render where a claim's egress policy would be the only one of its pods (`scripts/ci/check-storage-egress.sh`). A claim whose app keeps its namespace's egress open needs no such policy, its pods reach the store anyway: `networkPolicy: false` on the claim leaves it out. The registry sets it for prometheus-stack, whose chart never denies egress.
+The claims chart also renders the store's NetworkPolicy, `ohmlab-storage-<tier>` in the store's namespace. It admits each claim's pods (`clients` is their labels, or a list of them for an app whose pods are of several kinds, as Longhorn's managers and instance managers) and, from the core tier, the storage target, on the S3 port: a store with no policy of its own admits no one else. With `storage.networkPolicies: true`, it renders as well the egress policies from each claim's pods to the store, for an instance whose apps deny egress by default (`networkPolicy.enabled`). On a pod that no other egress policy selects, the claim's would deny the rest of its egress, DNS and the API server included: it is off by default, and CI fails a render where a claim's egress policy would be the only one of its pods (`scripts/ci/check-storage-egress.sh`). A claim whose app keeps its namespace's egress open needs no such policy, its pods reach the store anyway: `networkPolicy: false` on the claim leaves it out. The registry sets it for prometheus-stack, whose chart never denies egress.
 
 ## Rolling out
 
@@ -108,6 +109,8 @@ A consumer never comes before its record: the barman-cloud plugin's pre-reconcil
 - **Postgres.** Each CNPG app backs up with the barman-cloud plugin: WAL continuously, and a base backup every day, five minutes apart from 20:00 UTC (crowdsec 20:00, gitea 20:05, keycloak 20:10, mattermost 20:15, prometheus-stack 20:20, outline 20:25, harbor 20:30, sonarqube 20:35, mlflow 20:40, vaultwarden 20:45, coder 20:50). They are kept 30 days, gzip-compressed. The ObjectStore syncs before the cluster. Base backups run on the primary (`cnpg.backups.target: primary`): one taken on a standby is restorable only once the primary switches its WAL segment, which a quiet database may not do for hours. An app with a large database can set `prefer-standby` to keep the base backup's reads off its primary; its newest backup then becomes restorable only at that switch.
 - **Vault.** A raft snapshot every day at 22:00 UTC (CronJob `backup-vault-snapshot` in vault-operator's namespace), kept 30 days. The job logs in as the ServiceAccount `vault-backup`, whose role reads the snapshot and nothing else, with a projected token, and verifies the TLS of Vault and of the store.
 
+- **Longhorn volumes.** The `volumes` claim is Longhorn's default backup target. Nothing is backed up until a volume joins a group with a `task: backup` recurring job (`backups.recurringJobs` in the app's values): label the volume `recurring-job-group.longhorn.io/<group>=enabled`, or give its StorageClass `recurringJobGroups` for volumes created from now on. Back up what holds files that exist nowhere else (Git repositories, a mail store, recordings): databases and Vault have their own backups above, and Prometheus and Loki can be rebuilt. A backup is block-based, so the first one of a volume copies every block it ever wrote; size the claim's quota for that, then for the changes of the days it keeps.
+
 A noncurrent object version expires after the claim's `noncurrentDays`. RustFS, as S3, rounds a due time up to the next midnight UTC, so a version goes between N and N+1 days.
 
 ## Alerts
@@ -119,6 +122,8 @@ With the storage target on:
 | `OhmlabPostgresBackupStale` | a cluster's newest base backup is more than 26 hours old, for 1h | its ObjectStore's status, the `plugin-barman-cloud` sidecar of its pods |
 | `OhmlabWALArchivingFailing` | a cluster's last WAL archive attempt failed after its last success, for 15m | the same |
 | `OhmlabVaultSnapshotStale` | the snapshot job has not succeeded in 26 hours (counted from its creation if it never did), for 30m | the logs of its last Job |
+| `OhmlabLonghornBackupTargetUnavailable` | Longhorn's backup target has been unavailable for 30m | the target's page in Longhorn's UI, the `longhorn-s3` Secret, the egress policies of its managers and instance managers |
+| `OhmlabLonghornBackupStale` | a volume's newest backup is more than 26 hours old (one that never had a backup is not in a group and stays quiet), for 15m | the volume's group label, its RecurringJob |
 
 The store's own alerts (`OhmlabStoreFilling`, `OhmlabStoreFull`, `OhmlabBucketNearQuota`, `OhmlabStorageOvercommitted`) are in [08-controller.md](08-controller.md#metrics-and-alerts).
 
@@ -264,4 +269,4 @@ Not drilled yet. On a new cluster, with the [break-glass bundle](#break-glass-bu
 
 - Stores other than an in-cluster RustFS: a cloud S3 as a store.
 - Claims of apps on an instance that reads another instance's Vault (`vault.hub`): the render refuses them.
-- Backups of Longhorn volumes, of etcd, and of apps' data other than Postgres.
+- Backups of etcd, and of apps' data other than Postgres and Longhorn volumes.

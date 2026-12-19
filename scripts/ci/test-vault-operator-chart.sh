@@ -74,6 +74,12 @@ got=$(argo_paths argo-cd)
 got=$(argo_paths argo-cd-core)
 [ "$got" = "ohmlab/data/platforms/+/core/argo-cd" ] || fail "the core Argo CD must read only its tier's path, got '$got'"
 
+# Longhorn's own path and the claim's record, in both tiers: the volumes claim's
+# key is the one thing its Secret reads beside what the app keeps there.
+got=$(argo_paths longhorn)
+want="ohmlab/data/platforms/+/core/longhorn,example/data/platforms/+/tenant/longhorn,ohmlab/data/platforms/+/core/longhorn/s3,example/data/platforms/+/tenant/longhorn/s3"
+[ "$got" = "$want" ] || fail "the longhorn policy must read its own path and its volumes claim's record in both tiers, got '$got'"
+
 # A cluster that reads a remote Vault runs VSO alone: no bank-vaults operator,
 # no Vault and no seeds; its default connection is the hub's route, with a CA
 # Secret only when the values give one.

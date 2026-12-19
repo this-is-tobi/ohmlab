@@ -78,11 +78,11 @@ Three data layers, three mechanisms — check each is actually **enabled** for y
 | ----- | --------- | ---------------- |
 | PostgreSQL databases | [CloudNative-PG](https://cloudnative-pg.io/) base backups + WAL to S3 | `backup.enabled` in each app's instance values (gitea, keycloak, mattermost, crowdsec, ...) |
 | Vault (all credentials) | Raft snapshot CronJob to S3 | `backup-utils` block in `values/core/vault-operator.yaml` |
-| Everything else on PVCs (git repos/LFS, attachments, object stores) | Longhorn RecurringJobs: local snapshots + S3 backups | `backups.recurringJobs` + `longhorn.defaultSettings.backupTarget` in `values/core/longhorn.yaml` |
+| Everything else on PVCs (git repos/LFS, attachments, object stores) | Longhorn RecurringJobs: local snapshots + S3 backups | `backups.recurringJobs` + `backups.target` in `values/core/longhorn.yaml`, or the `longhorn` `volumes` claim of [object storage](10-object-storage.md) |
 
 ArgoCD itself is fully reconcilable from git — only `argocd-secret` (admin password / TLS) needs to survive a reinstall.
 
-> ⚠ Local Longhorn **snapshots** live on the same disks as the volume — they protect against application-level mistakes, not disk or cluster loss. Only `task: backup` jobs (with a configured `backupTarget`) leave the cluster.
+> ⚠ Local Longhorn **snapshots** live on the same disks as the volume — they protect against application-level mistakes, not disk or cluster loss. Only `task: backup` jobs (with a configured `backups.target`) leave the cluster.
 
 #### Restore runbooks
 

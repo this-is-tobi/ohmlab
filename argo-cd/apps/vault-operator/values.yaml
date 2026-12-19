@@ -423,6 +423,12 @@ vault:
         path "{{ .kvMount }}/data/platforms/+/tenant/longhorn" {
           capabilities = ["read", "list"]
         }
+        path "{{ .systemMount }}/data/platforms/+/core/longhorn/s3" {
+          capabilities = ["read"]
+        }
+        path "{{ .kvMount }}/data/platforms/+/tenant/longhorn/s3" {
+          capabilities = ["read"]
+        }
     - name: apisix
       rules: |
         path "{{ .systemMount }}/data/platforms/+/core/apisix" {

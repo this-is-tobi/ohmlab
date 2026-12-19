@@ -1,0 +1,42 @@
+{{- /*
+Alerts on the volume backups: only with a backup target, since an instance with
+none has nothing to alert on.
+*/ -}}
+{{- if and .Values.monitoring.prometheusRule.enabled .Values.backups.target.url }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}-backup-alerts
+  namespace: {{ .Release.Namespace }}
+spec:
+  groups:
+  - name: longhorn-backups
+    rules:
+    - alert: OhmlabLonghornBackupTargetUnavailable
+      expr: max by (backup_target) (longhorn_backup_target_status{condition="unavailable"}) == 1
+      for: 30m
+      labels:
+        severity: warning
+      annotations:
+        summary: Longhorn's backup target {{ "{{ $labels.backup_target }}" }} is unavailable
+        description: >-
+          Longhorn cannot reach its backup target {{ "{{ $labels.backup_target }}" }}: no volume backup
+          runs and none can be restored. Check the target's URL and credential
+          Secret in Longhorn's backup target page, the manager pods' egress to
+          the store and the store's own pods.
+    # A volume that never had a backup (0) is in no backup group and stays quiet.
+    - alert: OhmlabLonghornBackupStale
+      expr: >-
+        (time() - max by (pvc_namespace, pvc) (longhorn_volume_last_backup_at)) > {{ mul (int .Values.monitoring.backupMaxAgeHours) 3600 }}
+        and max by (pvc_namespace, pvc) (longhorn_volume_last_backup_at) > 0
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: The newest backup of {{ "{{ $labels.pvc_namespace }}/{{ $labels.pvc }}" }} is over {{ .Values.monitoring.backupMaxAgeHours }} hours old
+        description: >-
+          No backup of the volume of {{ "{{ $labels.pvc_namespace }}/{{ $labels.pvc }}" }} has completed
+          for over {{ .Values.monitoring.backupMaxAgeHours }} hours, while its recurring job is daily. Check the
+          volume's recurring-job group label and the RecurringJob in
+          Longhorn's UI, then the backup target's status.
+{{- end }}

@@ -1,0 +1,27 @@
+{{- /*
+The default BackupTarget: where `task: backup` RecurringJobs and manual backups
+go. Longhorn creates the object empty at install, so this takes it over by
+server-side apply (the chart's own defaultBackupStore ConfigMap says nothing of
+a running cluster) and never prunes it: deleting it would leave the volumes
+with no target at all. The credential Secret holds AWS_ACCESS_KEY_ID,
+AWS_SECRET_ACCESS_KEY, AWS_ENDPOINTS and, for a private CA, AWS_CERT; with a
+volumes claim the app renders it from the claim's record (vso below).
+*/ -}}
+{{- with .Values.backups.target }}
+{{- if .url }}
+---
+apiVersion: longhorn.io/v1beta2
+kind: BackupTarget
+metadata:
+  name: default
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  backupTargetURL: {{ .url | quote }}
+  credentialSecret: {{ .credentialSecret | default "" | quote }}
+  {{- with .pollInterval }}
+  pollInterval: {{ . | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}
