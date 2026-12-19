@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.9](https://github.com/this-is-tobi/ohmlab/compare/v0.11.8...v0.11.9) (2026-12-19)
+
+
+### Bug Fixes
+
+* **storage:** read RustFS 1.1's name for the lifecycle action as the one the policy is written with ([dce06a3](https://github.com/this-is-tobi/ohmlab/commit/dce06a39f7b6bd61620ba0e36e3247be53a46b17))
+
 ## [0.11.8](https://github.com/this-is-tobi/ohmlab/compare/v0.11.7...v0.11.8) (2026-12-17)
 
 
