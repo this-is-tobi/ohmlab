@@ -166,8 +166,9 @@ storage:
     networkPolicy: true
   # The catalog's registry, <app>: {<claim>: {...}}: the claim's role, its
   # quota, how the app is pointed at its bucket (wiring: cnpg, backup-utils,
-  # or none for an app that reads global.ohmlab.storage.<claim> itself) and
-  # the labels of the pods that talk to the store (clients). instance.yaml
+  # longhorn, or none for an app that reads global.ohmlab.storage.<claim>
+  # itself) and the labels of the pods that talk to the store (clients, or a
+  # list of them for pods of several kinds). instance.yaml
   # overrides any field (storage.claims.gitea.pg.quota: 3Gi, enabled: false).
   claims:
     coder:
@@ -180,6 +181,12 @@ storage:
       pg: {role: backups, quota: 2Gi, wiring: cnpg, clients: {cnpg.io/cluster: harbor-pg-cluster}}
     keycloak:
       pg: {role: backups, quota: 2Gi, wiring: cnpg, clients: {cnpg.io/cluster: keycloak-pg-cluster}}
+    # The volumes' backups: the managers list and restore them, the instance
+    # managers move the blocks, so the claim's pods are of two kinds. The quota
+    # holds the first full backup of the volumes the instance labels, then
+    # their changes.
+    longhorn:
+      volumes: {role: backups, quota: 10Gi, wiring: longhorn, clients: [{app: longhorn-manager}, {longhorn.io/component: instance-manager}]}
     mattermost:
       pg: {role: backups, quota: 4Gi, wiring: cnpg, clients: {cnpg.io/cluster: mattermost-pg-cluster}}
     mlflow:

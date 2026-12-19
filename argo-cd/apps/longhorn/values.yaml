@@ -57,6 +57,36 @@ vso:
     mount: '{{ dig "ohmlab" "vault" "mount" "" (.Values.global | default dict) }}'
     path: '{{ with dig "ohmlab" "vault" "pathPrefix" "" (.Values.global | default dict) }}{{ . }}/longhorn{{ end }}'
   vaultStaticSecrets:
+    # Longhorn's S3 keys for the volumes claim's bucket, from the claim's record
+    # (global.ohmlab.storage.volumes): the controller's storage target writes it
+    # at <pathPrefix>/longhorn/s3, key volumes. The Secret is the one
+    # backups.target.credentialSecret names. AWS_CERT is the store's CA, which
+    # Longhorn adds to what it trusts; the target's URL carries the bucket and
+    # region.
+    longhornS3:
+      enabled: '{{ dig "ohmlab" "storage" "volumes" "enabled" false (.Values.global | default dict) }}'
+      type: kv-v2
+      path: '{{ with dig "ohmlab" "vault" "pathPrefix" "" (.Values.global | default dict) }}{{ . }}/longhorn/s3{{ end }}'
+      vaultAuthRef: longhorn-system-vso-default
+      refreshAfter: 1h
+      hmacSecretData: true
+      destination:
+        name: longhorn-s3
+        create: true
+        type: Opaque
+        transformation:
+          excludeRaw: true
+          excludes:
+          - ".*"
+          templates:
+            AWS_ACCESS_KEY_ID:
+              text: '{{ get .Secrets "volumes" | dig "accessKey" "" }}'
+            AWS_SECRET_ACCESS_KEY:
+              text: '{{ get .Secrets "volumes" | dig "secretKey" "" }}'
+            AWS_ENDPOINTS:
+              text: '{{ get .Secrets "volumes" | dig "endpoint" "" }}'
+            AWS_CERT:
+              text: '{{ get .Secrets "volumes" | dig "ca" "" }}'
     # Keys match what the oauth2-proxy chart's `existingSecret` support
     # expects verbatim (templates/_helpers.tpl "oauth2-proxy.secrets") —
     # Longhorn's UI has no native OIDC support, so oauth2-proxy sits in
@@ -83,8 +113,7 @@ vso:
               text: '{{ get .Secrets "keycloak" | dig "cookieSecret" "" }}'
 
 # Volume snapshot/backup schedules (templates/recurringjob.yaml). Empty by
-# default — define per instance, alongside longhorn.defaultSettings
-# .backupTarget. Typical shape:
+# default — define per instance, alongside backups.target. Typical shape:
 #   recurringJobs:
 #   - name: snapshot-daily
 #     task: snapshot
@@ -95,6 +124,17 @@ vso:
 #     cron: "0 4 * * 0"
 #     retain: 4
 backups:
+  # The default backup target (templates/backuptarget.yaml): "s3://<bucket>@
+  # <region>/<prefix>/" or nfs://..., and the Secret in this namespace that
+  # holds its credentials. Empty = backups have nowhere to go; snapshots still
+  # work (they are local). The manager sets both from the instance's volumes
+  # claim (storage.claims.longhorn.volumes); an instance with a store of its own
+  # sets them itself. pollInterval is how often Longhorn lists the target for
+  # backups made elsewhere ("" = Longhorn's 5m).
+  target:
+    url: ""
+    credentialSecret: ""
+    pollInterval: ""
   recurringJobs: []
 
 # Extra StorageClasses (templates/storageclasses.yaml), name -> replica count,
@@ -128,13 +168,6 @@ longhorn:
     storageMinimalAvailablePercentage: 25
     storageOverProvisioningPercentage: 200
     storageReservedPercentageForDefaultDisk: 10
-    # Backup destination for `task: backup` RecurringJobs and manual volume
-    # backups: "s3://<bucket>@<region>/<prefix>" (or nfs://...). Empty =
-    # backups have nowhere to go — snapshots still work (they are local).
-    # Set per instance together with the credential secret below (must hold
-    # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_ENDPOINTS).
-    backupTarget: ""
-    backupTargetCredentialSecret: longhorn-s3
     # Rolling live-upgrade of volume engines to the default engine image
     # (only healthy attached volumes are touched, max 2 per node at a
     # time). Matters after every Longhorn chart bump that ships a new
@@ -197,11 +230,17 @@ sso:
       cpu: 200m
       memory: 128Mi
 
-# Grafana dashboards shipped with this app (templates/dashboards.yaml).
+# Grafana dashboards shipped with this app (templates/dashboards.yaml), and
+# alerts on the backups (templates/prometheusrule.yaml), rendered with a backup
+# target. backupMaxAgeHours: how old the newest backup of a volume may be: its
+# daily job plus a margin.
 monitoring:
   dashboards:
     enabled: true
     folder: Services
+  prometheusRule:
+    enabled: true
+  backupMaxAgeHours: 26
 
 # The oauth2-proxy's serving certificate with sso.httpScheme https
 # (templates/sso-certificate.yaml), and the CA the gateway verifies it with

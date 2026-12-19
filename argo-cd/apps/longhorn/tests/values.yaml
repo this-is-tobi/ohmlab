@@ -1,0 +1,11 @@
+# The rules tests (scripts/ci/test-prometheus-rules.sh) render the chart with
+# these values: a backup target, so the backup alerts render.
+global:
+  ohmlab:
+    vault:
+      mount: test
+      pathPrefix: platforms/test/core
+backups:
+  target:
+    url: s3://test-longhorn-volumes@test/
+    credentialSecret: longhorn-s3

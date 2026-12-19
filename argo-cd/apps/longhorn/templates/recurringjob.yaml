@@ -1,6 +1,6 @@
 {{- /*
 Longhorn RecurringJobs — snapshot/backup schedules for PVC data. Without
-these (and defaultSettings.backupTarget), NOTHING protects volume contents:
+these (and backups.target), NOTHING protects volume contents:
 CNPG/Vault cover databases, but Gitea repositories/LFS, object stores and
 every other filesystem PVC live only on the 3 in-cluster replicas.
 

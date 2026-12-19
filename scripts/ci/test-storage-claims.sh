@@ -119,4 +119,18 @@ check "prometheus-stack, whose namespace keeps its egress open, gets no client p
   "$(names "$prom" NetworkPolicy) $(admitted "$prom" ohmlab-storage-core | jq 'any(startswith("prometheus-stack "))')"
 check "the chart's defaults render nothing" "" "$(helm template s "$CHART" | yq ea 'select(.kind != null) | .kind' -)"
 
+# longhorn: its volume backups come from pods of two kinds (the managers list
+# and restore, the instance managers move the blocks), so the claim names both.
+printf 'apps:\n- {app: longhorn, enabled: "true", namespace: longhorn-system}\n' >"$work/longhorn.yaml"
+lh=$(render core "$work/longhorn.yaml")
+check "longhorn: its bucket, in the controller's namespace" '["ohmlab-system/ohmlab-longhorn-volumes"]' "$(names "$lh" S3Bucket)"
+check "longhorn: one egress policy per kind of client pod, in its namespace" \
+  '["longhorn-system/ohmlab-storage-volumes","longhorn-system/ohmlab-storage-volumes-1","rustfs-backups/ohmlab-storage-core"]' "$(names "$lh" NetworkPolicy)"
+check "longhorn: the egress policies select the managers and the instance managers" \
+  '["app=longhorn-manager","longhorn.io/component=instance-manager"]' \
+  "$(jq -sc '[.[] | select(.kind == "NetworkPolicy" and .metadata.namespace == "longhorn-system") | .spec.podSelector.matchLabels | to_entries | map(.key + "=" + .value) | join(",")] | sort' <<<"$lh")"
+check "longhorn: the store admits both kinds of pod, and the controller" \
+  '["longhorn-system app=longhorn-manager","longhorn-system longhorn.io/component=instance-manager","ohmlab-system app.kubernetes.io/component=storage,app.kubernetes.io/name=ohmlab-controller"]' \
+  "$(admitted "$lh" ohmlab-storage-core)"
+
 exit "$fail"

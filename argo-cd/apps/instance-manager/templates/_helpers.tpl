@@ -341,8 +341,8 @@ names a store, so that nothing of storage renders.
 {{- fail (printf "storage.claims.%s.%s.role %q is not backups or data" $app $claim $role) -}}
 {{- end -}}
 {{- $wiring := dig "wiring" "" ($c | default dict) | toString -}}
-{{- if not (has $wiring (list "" "none" "cnpg" "backup-utils")) -}}
-{{- fail (printf "storage.claims.%s.%s.wiring %q is not cnpg, backup-utils or none" $app $claim $wiring) -}}
+{{- if not (has $wiring (list "" "none" "cnpg" "backup-utils" "longhorn")) -}}
+{{- fail (printf "storage.claims.%s.%s.wiring %q is not cnpg, backup-utils, longhorn or none" $app $claim $wiring) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -453,6 +453,9 @@ wiring. Called with (list . <scope>).
 {{- $_ := set $v "cnpg" $cnpg -}}
 {{- else if eq (toString $c.wiring) "backup-utils" -}}
 {{- $_ := set $v "backup-utils" (dict "enabled" true) -}}
+{{- else if eq (toString $c.wiring) "longhorn" -}}
+{{- /* Longhorn's default backup target, and the Secret of the claim's key that the app renders. */ -}}
+{{- $_ := set $v "backups" (dict "target" (dict "url" (printf "s3://%s@%s/" $c.bucket $st.region) "credentialSecret" "longhorn-s3")) -}}
 {{- end -}}
 {{- end -}}
 {{- $_ := set $els $app $v -}}
