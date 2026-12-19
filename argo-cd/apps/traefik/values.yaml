@@ -151,13 +151,15 @@ traefik:
       serviceMonitor:
         enabled: true
 
+  # Working set reached ~340Mi of a 384Mi limit (page cache included) and
+  # request bursts were throttled at 500m.
   resources:
     requests:
-      cpu: 100m
-      memory: 128Mi
+      cpu: 200m
+      memory: 192Mi
     limits:
-      cpu: 500m
-      memory: 384Mi
+      cpu: 1000m
+      memory: 512Mi
 
   # Chart defaults already run as non-root (65532) with dropped capabilities,
   # readOnlyRootFilesystem and RuntimeDefault seccomp — compliant with the
