@@ -100,9 +100,14 @@ backups:
 # Extra StorageClasses (templates/storageclasses.yaml), name -> replica count,
 # beside the chart's default three-replica `longhorn` class. For volumes whose
 # app keeps its own copies on other nodes, or whose data can be rebuilt.
+# `recurringJobGroups` makes the class's new volumes join those recurring-job
+# groups (see backups.recurringJobs) for apps whose PVCs cannot carry labels.
 #   storageClasses:
 #     longhorn-two-replicas:
 #       numberOfReplicas: 2
+#     longhorn-database:
+#       numberOfReplicas: 2
+#       recurringJobGroups: [trim]
 storageClasses: {}
 
 longhorn:
