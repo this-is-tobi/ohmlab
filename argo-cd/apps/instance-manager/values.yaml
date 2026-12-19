@@ -125,6 +125,11 @@ storage:
   #   region: us-east-1     (default) set on the store as well, so both agree
   #   size: 50Gi            its data volume, which the quotas are counted against
   #   storageClass: ""      that volume's class (empty: the app's own)
+  #   hostAccess:           for a claim of the nodes themselves (hostAccess: true, k3s's etcd snapshots)
+  #     sources: []         the nodes' addresses as the store's pods see them: CIDRs, the pod CIDR of
+  #                         a CNI that masquerades host traffic as it (Cilium: cluster-pool-ipv4-cidr)
+  #     clusterIP: ""       a fixed address of the store's second Service, free in the service CIDR:
+  #                         the nodes' hosts file maps the store's name to it
   #   replica:              an encrypted copy of its replicated buckets in a cloud S3
   #                         (docs/10-object-storage.md#cloud-replica); needs
   #                         vault-operator's ohmlab.vault.seeds.enabled, which
@@ -187,6 +192,13 @@ storage:
     # their changes.
     longhorn:
       volumes: {role: backups, quota: 10Gi, wiring: longhorn, clients: [{app: longhorn-manager}, {longhorn.io/component: instance-manager}]}
+    # The control plane's etcd snapshots: k3s on each master uploads them, so
+    # the claim has no pods; hostAccess opens the store to the nodes (the
+    # store's hostAccess). k3s keeps 15 of about 90 MB and deletes the rest, 6 a
+    # day on three masters: a day of noncurrent versions, not the default week,
+    # keeps what it deleted inside the quota.
+    k3s:
+      etcd: {role: backups, quota: 4Gi, wiring: none, hostAccess: true, lifecycle: {noncurrentDays: 1}}
     mattermost:
       pg: {role: backups, quota: 4Gi, wiring: cnpg, clients: {cnpg.io/cluster: mattermost-pg-cluster}}
     mlflow:

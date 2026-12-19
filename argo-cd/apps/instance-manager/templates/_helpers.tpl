@@ -324,6 +324,24 @@ names a store, so that nothing of storage renders.
 {{- end -}}
 {{- $_ := set $model "replica" (pick . "endpoint" "region" "bucket" "provider" "storageClass" "dryRun" "bwlimit" "extraArgs") -}}
 {{- end -}}
+{{- with $st.hostAccess -}}
+{{- $at := printf "storage.stores.%s.hostAccess" $name -}}
+{{- with omit . "sources" "clusterIP" -}}
+{{- fail (printf "%s has unknown keys: %v" $at (keys . | sortAlpha)) -}}
+{{- end -}}
+{{- if not .sources -}}
+{{- fail (printf "%s.sources is required: the nodes' addresses as the store's pods see them, CIDRs" $at) -}}
+{{- end -}}
+{{- range .sources -}}
+{{- if not (regexMatch `^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$` (. | toString)) -}}
+{{- fail (printf "%s.sources %q must be an IPv4 CIDR" $at .) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (regexMatch `^([0-9]{1,3}\.){3}[0-9]{1,3}$` (.clusterIP | default "" | toString)) -}}
+{{- fail (printf "%s.clusterIP %q must be an IPv4 address: a free one of the service CIDR, fixed for the nodes' hosts file" $at (.clusterIP | default "" | toString)) -}}
+{{- end -}}
+{{- $_ := set $model "hostAccess" (pick . "sources" "clusterIP") -}}
+{{- end -}}
 {{- $_ := set $stores $name $model -}}
 {{- end -}}
 {{- $roles := dict -}}
@@ -419,6 +437,8 @@ wiring. Called with (list . <scope>).
 {{- with $st.storageClass }}{{ $_ := set $class "name" . }}{{ end -}}
 {{- /* wired: the store's chart renders only with it (argo-cd/apps/rustfs, store). */ -}}
 {{- $app := dict "rustfs" (dict "storageclass" $class "config" (dict "rustfs" (dict "region" $st.region))) "store" (dict "wired" true) -}}
+{{- /* hostService: the nodes reach the store at this fixed address (hostAccess). */ -}}
+{{- with $st.hostAccess }}{{ $_ := set (get $app "store") "hostService" (dict "clusterIP" .clusterIP) }}{{ end -}}
 {{- with $st.replica -}}
 {{- /* The replicator's key goes to the store's own record; the job reads it, the owner's cloud key and the crypt passwords vault-operator seeds. */ -}}
 {{- $_ := set $target "replicator" (printf "%s/s3" $st.rootPath) -}}
@@ -481,12 +501,13 @@ namespace, port and size, and the scope's claims. Called with (list . <scope>).
 {{- $stores := dict -}}
 {{- range $name, $st := $model.stores -}}
 {{- $_ := set $stores $name (dict "namespace" $st.namespace "port" $st.port "size" $st.size) -}}
+{{- with $st.hostAccess }}{{ $_ := set (get $stores $name) "hostSources" .sources }}{{ end -}}
 {{- end -}}
 {{- $claims := dict -}}
 {{- range $app, $cs := include "instance-manager.tierClaims" (list $root $scope) | fromYaml -}}
 {{- $appClaims := dict -}}
 {{- range $claim, $c := $cs -}}
-{{- $_ := set $appClaims $claim (pick $c "store" "bucket" "record" "key" "quota" "versioning" "lifecycle" "replicate" "access" "clients" "networkPolicy") -}}
+{{- $_ := set $appClaims $claim (pick $c "store" "bucket" "record" "key" "quota" "versioning" "lifecycle" "replicate" "access" "clients" "networkPolicy" "hostAccess") -}}
 {{- end -}}
 {{- $_ := set $claims $app $appClaims -}}
 {{- end -}}

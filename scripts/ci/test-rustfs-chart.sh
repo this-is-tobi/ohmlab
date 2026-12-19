@@ -124,6 +124,18 @@ fails "a store does not render before its wiring" "waiting for the instance-mana
 render --set store.enabled=true --set store.wired=true
 check "a wired store renders" "1" "$(q '[select(.kind == "Deployment")] | length')"
 
+# A store the nodes themselves reach (hostAccess of instance.yaml's store): a
+# second Service at a fixed address, which their hosts file maps the store's
+# name to; the nodes cannot resolve the cluster's names. Only the S3 port.
+check "a store with no hostService has no Service of the nodes" "0" "$(q '[select(.kind == "Service" and .metadata.name == "rustfs-host")] | length')"
+render --set store.enabled=true --set store.wired=true --set store.hostService.clusterIP=10.43.0.250
+check "the nodes' Service has the fixed address and the S3 port only" \
+  '{"clusterIP":"10.43.0.250","ports":[{"name":"endpoint","port":9000,"protocol":"TCP","targetPort":9000}],"selector":{"app.kubernetes.io/name":"rustfs"},"type":"ClusterIP"}' \
+  "$(q 'select(.kind == "Service" and .metadata.name == "rustfs-host") | .spec' | yq -o=json -I=0 -P 'sort_keys(..)' -)"
+fails "a hostService needs the store" "store.hostService needs store.enabled" --set store.hostService.clusterIP=10.43.0.250
+render --set store.enabled=true --set store.wired=true
+check "no hostService, no Service of the nodes" "0" "$(q '[select(.kind == "Service" and .metadata.name == "rustfs-host")] | length')"
+
 # A store's cloud replica: an hourly rclone job, its secrets, its egress and its alert.
 REPLICA=(--set store.enabled=true --set store.wired=true --set replica.enabled=true --set networkPolicy.enabled=true
   --set replica.endpoint=https://s3.fr-par.scw.cloud --set replica.region=fr-par --set replica.bucket=cloud-replica

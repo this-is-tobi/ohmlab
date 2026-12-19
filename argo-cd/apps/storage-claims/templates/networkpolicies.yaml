@@ -1,10 +1,18 @@
 {{- /* Per store: the namespaces and pods of this tier's claims on it. */}}
 {{- $admit := dict }}
+{{- /* The stores a claim of the nodes themselves (hostAccess) is on. */}}
+{{- $hosts := dict }}
 {{- range $app := include "storage-claims.apps" . | fromYamlArray }}
 {{- range $claim, $c := $app.claims }}
 {{- /* clients: the labels of the pods that talk to the store, or a list of them for an app whose pods are of several kinds. */}}
 {{- $clients := ternary (list $c.clients) $c.clients (kindIs "map" $c.clients) }}
 {{- $_ := set $admit $c.store (append (get $admit $c.store | default list) (dict "namespace" $app.namespace "clients" $clients)) }}
+{{- if eq (toString $c.hostAccess) "true" }}
+{{- if not (get (get $.Values.stores $c.store) "hostSources") }}
+{{- fail (printf "storage claim %s.%s: hostAccess needs the store %s's hostAccess.sources, the addresses of the nodes as the store's pods see them" $app.app $claim $c.store) }}
+{{- end }}
+{{- $_ := set $hosts $c.store true }}
+{{- end }}
 {{- /* Only with networkPolicies, and not for a claim whose namespace keeps its egress open (networkPolicy false): on pods no other egress policy selects, it would deny the rest of their egress. */}}
 {{- if and $.Values.networkPolicies (ne (toString $c.networkPolicy) "false") }}
 {{- $store := get $.Values.stores $c.store }}
@@ -87,4 +95,16 @@ spec:
     ports:
     - protocol: TCP
       port: {{ $store.port }}
+  {{- if get $hosts $name }}
+  # The nodes themselves (k3s's etcd snapshots): host traffic reaches the pods
+  # from an address of the CNI's pod CIDR, which no pod selector matches.
+  - from:
+    {{- range $store.hostSources }}
+    - ipBlock:
+        cidr: {{ . }}
+    {{- end }}
+    ports:
+    - protocol: TCP
+      port: {{ $store.port }}
+  {{- end }}
 {{- end }}

@@ -430,6 +430,38 @@ check "storage: the claim's pods are the managers and the instance managers" \
   '[{"app":"longhorn-manager"},{"longhorn.io/component":"instance-manager"}]' \
   "$(claims_values core | jq -cS '.claims.longhorn.volumes.clients')"
 
+# A store the nodes themselves reach (k3s's etcd snapshots): the addresses they
+# come from, and a fixed address for the store's second Service.
+HOSTACCESS='{"sources":["10.45.0.0/16"],"clusterIP":"10.43.0.250"}'
+im core-homelab -f "$work/storage.yaml" --set-json "storage.stores.rustfs-backups.hostAccess=$HOSTACCESS"
+k3s=$(app_values "$work/core-homelab.yaml" '{"app":"k3s"}')
+check "storage: k3s's claim" \
+  "{\"bucket\":\"ohmlab-k3s-etcd\",\"enabled\":true,\"endpoint\":\"$STORE\",\"pathStyle\":true,\"region\":\"us-east-1\"}" \
+  "$(jq -cS '.global.ohmlab.storage.etcd' <<<"$k3s")"
+check "storage: the nodes' claim is wired to nothing but the app's own values" '["global"]' "$(jq -c 'keys' <<<"$k3s")"
+check "storage: the store's app is given the fixed address of its second Service" \
+  '{"hostService":{"clusterIP":"10.43.0.250"},"wired":true}' \
+  "$(app_values "$work/core-homelab.yaml" '{"app":"rustfs-backups"}' | jq -cS '.store')"
+hv=$(claims_values core --set-json "storage.stores.rustfs-backups.hostAccess=$HOSTACCESS")
+check "storage: the claims chart gets the store's host sources" '["10.45.0.0/16"]' "$(jq -c '.stores["rustfs-backups"].hostSources' <<<"$hv")"
+check "storage: and the claim marked hostAccess, at the quota of the registry" '{"hostAccess":true,"quota":"4Gi","store":"rustfs-backups"}' \
+  "$(jq -cS '.claims.k3s.etcd | {hostAccess, quota, store}' <<<"$hv")"
+# k3s deletes the snapshots past its retention, 6 a day on three servers: with
+# the default week of noncurrent versions they would outgrow the quota.
+check "storage: the snapshots' deleted versions go after a day, not a week" '{"expireDays":0,"noncurrentDays":1}' \
+  "$(jq -cS '.claims.k3s.etcd.lifecycle' <<<"$hv")"
+check "storage: no hostAccess on the store, no host sources" 'null' "$(claims_values core | jq -c '.stores["rustfs-backups"].hostSources')"
+check "storage: no hostAccess on the store, its app gets no second Service" '{"wired":true}' \
+  "$(im core-homelab -f "$work/storage.yaml" && app_values "$work/core-homelab.yaml" '{"app":"rustfs-backups"}' | jq -cS '.store')"
+refuse_msg "a store's hostAccess without sources is refused" 'storage.stores.rustfs-backups.hostAccess.sources is required' \
+  -f "$work/storage.yaml" --set-json 'storage.stores.rustfs-backups.hostAccess={"clusterIP":"10.43.0.250"}'
+refuse_msg "a host source that is not a CIDR is refused" 'storage.stores.rustfs-backups.hostAccess.sources "10.45.0.1" must be an IPv4 CIDR' \
+  -f "$work/storage.yaml" --set-json 'storage.stores.rustfs-backups.hostAccess={"sources":["10.45.0.1"],"clusterIP":"10.43.0.250"}'
+refuse_msg "a store's hostAccess without a fixed address is refused" 'storage.stores.rustfs-backups.hostAccess.clusterIP "" must be an IPv4 address' \
+  -f "$work/storage.yaml" --set-json 'storage.stores.rustfs-backups.hostAccess={"sources":["10.45.0.0/16"]}'
+refuse_msg "an unknown key of a store's hostAccess is refused" 'storage.stores.rustfs-backups.hostAccess has unknown keys: [port]' \
+  -f "$work/storage.yaml" --set-json 'storage.stores.rustfs-backups.hostAccess={"sources":["10.45.0.0/16"],"clusterIP":"10.43.0.250","port":9000}'
+
 im tenant-homelab -f "$work/storage.yaml"
 check "storage: a tenant app's bucket is on the instance's mount" "homelab-gitea-pg" \
   "$(app_values "$work/tenant-homelab.yaml" '{"app":"gitea"}' | jq -r '.global.ohmlab.storage.pg.bucket')"
