@@ -1,8 +1,10 @@
 {{- /*
 Longhorn StorageClasses beside the chart's default `longhorn` class (three
 replicas). One class per entry of .Values.storageClasses; the parameters are
-the default class's except the replica count, so a volume moves between
-classes by replica count alone.
+the default class's except the replica count and, when an entry sets
+recurringJobGroups, the recurring-job groups its volumes join at creation
+(`recurringJobSelector`). Groups only reach volumes provisioned from the class;
+an existing volume keeps its labels.
 */ -}}
 {{- range $name, $sc := .Values.storageClasses }}
 ---
@@ -16,6 +18,13 @@ reclaimPolicy: Delete
 volumeBindingMode: Immediate
 parameters:
   numberOfReplicas: {{ required (printf "storageClasses.%s.numberOfReplicas is required" $name) $sc.numberOfReplicas | quote }}
+  {{- with $sc.recurringJobGroups }}
+  {{- $selector := list }}
+  {{- range . }}
+  {{- $selector = append $selector (dict "name" . "isGroup" true) }}
+  {{- end }}
+  recurringJobSelector: {{ toJson $selector | quote }}
+  {{- end }}
   staleReplicaTimeout: "30"
   fromBackup: ""
   fsType: "ext4"
