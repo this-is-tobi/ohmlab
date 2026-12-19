@@ -79,10 +79,14 @@ rustfs:
 
   # Pod Security restricted wants a seccomp profile set, at the pod level or
   # on every container: the container runtime's default (merged with the
-  # chart's own user and group).
+  # chart's own user and group). The ownership change of the data volume runs
+  # on a mount only when its root is not the group's: with the default, every
+  # restart of a store with many objects waits on a recursive chown of all of
+  # them.
   podSecurityContext:
     seccompProfile:
       type: RuntimeDefault
+    fsGroupChangePolicy: OnRootMismatch
   containerSecurityContext:
     capabilities:
       drop:
