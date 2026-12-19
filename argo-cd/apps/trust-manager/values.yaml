@@ -53,7 +53,8 @@ trust-manager:
     requests:
       cpu: 10m
       memory: 32Mi
-    # Idle use is ~15Mi and ~1m CPU; the limits only bound a runaway.
+    # Idle use is ~15Mi and ~1m CPU, ~45Mi while it starts; the limits only
+    # bound a runaway.
     limits:
       cpu: 100m
-      memory: 64Mi
+      memory: 128Mi
