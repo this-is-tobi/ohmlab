@@ -9,7 +9,7 @@
 # sync then runs exactly the image that was reviewed. Renovate proposes each new
 # release and Kyverno's verify-images policy checks the signature and the
 # provenance. Required as soon as a target is enabled; there is no `latest`.
-image: "ghcr.io/this-is-tobi/ohmlab/controller:0.11.8@sha256:9bd6cb05be0f6ee62452b693be625a12550b174da08d948b2324906fa917d626"
+image: "ghcr.io/this-is-tobi/ohmlab/controller:0.11.9@sha256:ef33578ff053dfb271f07d4a99c8c8230e32e9aeacf155a0587918dce7a75240"
 imagePullPolicy: IfNotPresent
 # Accept an image that is not pinned by digest. For the kind e2e, which runs an
 # image it just built and has no registry digest for it. Never set it on a
