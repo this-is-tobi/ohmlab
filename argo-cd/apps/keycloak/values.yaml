@@ -72,13 +72,19 @@ keycloak:
         limits:
           cpu: 200m
           memory: 256Mi
+  # Steady use stays under 0.1 core, but every start rebuilds Quarkus at the
+  # CPU limit for minutes. The JVM takes its CPU count from the CPU limit and
+  # its heap (70 %) from the memory limit, never from the requests.
   resources:
     requests:
       memory: 1Gi
-      cpu: 500m
+      cpu: 250m
     limits:
       memory: 2Gi
-      cpu: 1000m
+      cpu: 2000m
+  # 30 s + 90 x 10 s: a start on a busy node took about 7 minutes.
+  startupProbe:
+    failureThreshold: 90
   affinity:
     podAntiAffinity:
       preferredDuringSchedulingIgnoredDuringExecution:
