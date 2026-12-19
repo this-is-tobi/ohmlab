@@ -71,6 +71,31 @@
     quiet: true
   when: k3sResolvConfPath | default('') | length > 0
 
+# The store is addressed by the name its certificate carries, which only the
+# cluster's DNS resolves: map it to the address of the store's second Service.
+# Nothing is removed when the variable is turned off: an empty name would match
+# every line.
+- name: Assert the object storage's fixed address is set (etcd snapshots)
+  ansible.builtin.assert:
+    that:
+      - k3sEtcdS3Host | length > 0
+      - k3sEtcdS3IP is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$')
+    fail_msg: >-
+      k3sEtcdS3 needs k3sEtcdS3Host (the store's name) and k3sEtcdS3IP (the
+      fixed address of its second Service, the store's hostAccess.clusterIP).
+    quiet: true
+  when: k3sEtcdS3 | bool
+
+- name: Map the object storage's name to its fixed address (etcd snapshots)
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^\S+\s+{{ k3sEtcdS3Host | regex_escape }}(\s|$)'
+    line: "{{ k3sEtcdS3IP }} {{ k3sEtcdS3Host }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: k3sEtcdS3 | bool
+
 - name: Copy k3s service file
   register: k3s_service
   ansible.builtin.template:

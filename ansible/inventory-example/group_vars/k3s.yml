@@ -149,6 +149,22 @@ k3sBundledCoreDns: true
 # false : masters schedule workloads like any other node — reasonable on a
 #         small cluster where you need the capacity.
 k3sTaintMasters: false
+
+# --- etcd snapshots to the cluster's object storage ---
+# k3s keeps 5 snapshots of its own on every server, taken every 12 hours. true
+# also uploads them to the store's etcd claim (docs/10-object-storage.md,
+# "etcd snapshots"), from where the store's cloud replica carries them off the
+# cluster. k3s reads its S3 settings from the Secret `k3s-etcd-s3`, which the
+# `k3s` app of the instance writes: enable that app and the store's hostAccess
+# first, then this, one server at a time. A server that starts before the
+# Secret exists only logs it and keeps its local snapshots. CI checks that the
+# address below is the store's.
+k3sEtcdS3: false
+# The store's name as its certificate carries it, and the fixed address of its
+# second Service (the store's hostAccess.clusterIP): a server cannot resolve the
+# cluster's names, so its hosts file maps the one to the other.
+k3sEtcdS3Host: rustfs-svc.rustfs-backups.svc
+k3sEtcdS3IP: ""
 # ==========================================================================
 
 # Composed from the choices above — normally no need to edit these directly.
@@ -162,6 +178,9 @@ k3sServiceLbArgs: "{{ '' if k3sServiceLb | bool else '--disable servicelb' }}"
 k3sCoreDnsArgs: "{{ '' if k3sBundledCoreDns | bool else '--disable coredns' }}"
 k3sMasterTaintArgs: >-
   {{ '--node-taint node-role.kubernetes.io/control-plane=true:PreferNoSchedule' if k3sTaintMasters | bool else '' }}
+# Leads with a space and joins the previous line below, so that off, the args
+# are byte for byte what they were: a changed unit restarts k3s on every server.
+k3sEtcdS3Args: "{{ ' --etcd-s3 --etcd-s3-config-secret k3s-etcd-s3' if k3sEtcdS3 | bool else '' }}"
 
 # Shared by servers and agents (both compose it below).
 k3sExtraArgs: >-
@@ -173,7 +192,7 @@ k3sExtraServerArgs: >-
   {{ k3sCniServerArgs }}
   {{ k3sServiceLbArgs }}
   {{ k3sCoreDnsArgs }}
-  {{ k3sMasterTaintArgs }}
+  {{ k3sMasterTaintArgs }}{{ k3sEtcdS3Args }}
   --tls-san {{ hostvars[groups['gateway'][0]]['ansible_host'] }}
   --disable local-storage
   --disable traefik
