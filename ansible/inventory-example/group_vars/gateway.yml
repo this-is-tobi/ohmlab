@@ -2,7 +2,7 @@
 gatewayIp: "{{ hostvars[groups['gateway'][0]]['ansible_host'] }}"
 haproxy:
   # renovate: datasource=docker depName=haproxy
-  version: 3.5.0-alpine
+  version: 3.5.1-alpine
   # LAN CIDR allowed to reach the kube-apiserver (:6443) and the HAProxy
   # stats page. Defaults to the gateway's /24 when empty — set it explicitly
   # if your LAN uses a different mask.
