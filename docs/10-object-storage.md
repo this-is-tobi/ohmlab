@@ -56,6 +56,8 @@ The example instance carries every piece, commented or disabled ([argo-cd/instan
 
    From it, the instance-manager sizes the store's volume and sets its region, gives the controller's storage target the store, and gives `vault-operator` the policy and role of that target.
 
+   A store that a claim of the nodes themselves uses ([etcd snapshots](#etcd-snapshots)) also sets `hostAccess`: `sources`, the nodes' addresses as the store's pods see them (CIDRs: with Cilium, whose pod CIDR host traffic leaves from, its `cluster-pool-ipv4-cidr`), and `clusterIP`, a free address of the service CIDR for a second Service of the store, `rustfs-host`, which only the nodes use. The store's NetworkPolicy then admits `sources` on the S3 port, for the tiers whose claims are `hostAccess` ones.
+
    The store's Application can appear, and sync, a few seconds before its ApplicationSet carries that wiring, and a volume's class and size cannot change once created. With `store.enabled: true`, the store's chart does not render until the wiring arrives (`store.wired`), so its first sync waits for it instead of creating the volume from the chart's defaults. The instance checks render each store a second time without its wiring, as that first sync would, and fail when it still renders (`scripts/ci/render-instance.sh`).
 5. The internal CA in `ohmlab-system`: trust-manager's `targetNamespaces` lists it, since the storage target verifies the store with that CA.
 6. The store's namespace in Kyverno's `exceptionNamespaces`, under `rustfs-init-step-limits`, as for any RustFS outside its default namespace ([security policies](05-services.md#security-policies)).
@@ -69,6 +71,7 @@ The catalog's registry is `storage.claims` in the [instance-manager's values](..
 | crowdsec | `pg` | 5Gi | `cnpg` |
 | mattermost | `pg` | 4Gi | `cnpg` |
 | coder, gitea, harbor, keycloak, mlflow, outline, prometheus-stack, sonarqube, vaultwarden | `pg` | 2Gi | `cnpg` |
+| k3s | `etcd` | 4Gi | none: the servers upload ([etcd snapshots](#etcd-snapshots)) |
 | longhorn | `volumes` | 10Gi | `longhorn` |
 | vault-operator | `vault` | 3Gi | `backup-utils` |
 
@@ -111,7 +114,30 @@ A consumer never comes before its record: the barman-cloud plugin's pre-reconcil
 
 - **Longhorn volumes.** The `volumes` claim is Longhorn's default backup target. Nothing is backed up until a volume joins a group with a `task: backup` recurring job (`backups.recurringJobs` in the app's values): label the volume `recurring-job-group.longhorn.io/<group>=enabled`, or give its StorageClass `recurringJobGroups` for volumes created from now on. Back up what holds files that exist nowhere else (Git repositories, a mail store, recordings): databases and Vault have their own backups above, and Prometheus and Loki can be rebuilt. A backup is block-based, so the first one of a volume copies every block it ever wrote; size the claim's quota for that, then for the changes of the days it keeps.
 
+- **etcd.** Every server's snapshots, uploaded by k3s itself: [etcd snapshots](#etcd-snapshots).
+
 A noncurrent object version expires after the claim's `noncurrentDays`. RustFS, as S3, rounds a due time up to the next midnight UTC, so a version goes between N and N+1 days.
+
+## etcd snapshots
+
+k3s takes an etcd snapshot on every server, every 12 hours, and keeps 5 of them on its disk. That is the cluster's state: every object, Secrets included, and the only way back from a lost control plane. With the `etcd` claim of the `k3s` app, each server also uploads its snapshots to the backups store, and the store's cloud replica carries them off the cluster, encrypted. Snapshots never go to a cloud bucket directly: they hold every Secret in clear.
+
+Four pieces, which CI keeps agreeing (`scripts/ci/check-etcd-snapshots.sh`):
+
+1. The store's `hostAccess` ([declaring a store](#declaring-a-store)): the store's NetworkPolicy admits the nodes, and a second Service gives them one fixed address. A node cannot resolve the cluster's names and its address is not a pod's, so neither the name nor the policy would otherwise reach the store.
+2. The `k3s` app, enabled in `core.yaml` (namespace `kube-system`): a VaultStaticSecret writes `k3s-etcd-s3` there from the claim's record, in the form k3s reads (`etcd-s3-endpoint`, its CA, the keys, the bucket, the region, path-style addressing and a retention of 15). It has a service account and a Vault role of its own: Cilium's is `vso` in the same namespace.
+3. The inventory (`k3sEtcdS3: true`, `k3sEtcdS3IP` the store's `hostAccess.clusterIP`): the servers start with `--etcd-s3 --etcd-s3-config-secret k3s-etcd-s3`, and their hosts file maps the store's name, the one its certificate carries, to that address. The unit changes only once the flag is on, so no other instance restarts.
+4. Retention. k3s counts the snapshots of all servers together in S3 (5 per server locally), so the Secret sets 15, for three servers; set `etcd-s3-retention` in the app's values to match the number of yours. A snapshot weighs about 90 MB, and three servers delete 6 a day past that retention: the claim keeps what k3s deleted for one day (`noncurrentDays: 1`, not the default week) and its quota is 4Gi, which holds the 15 and about as many versions again.
+
+Rolling it out, in this order, each step checked before the next:
+
+1. The store's `hostAccess` and the app, merged and synced: the Secret `k3s-etcd-s3` exists in `kube-system`, with its keys filled. A server that starts before it only logs a warning and keeps its local snapshots.
+2. The inventory's variables, then the servers one at a time (the play restarts k3s on each, `serial: 1`): take one snapshot by hand on the first, `k3s etcd-snapshot save`, and look for it in the bucket (`etcd-snapshot-<node>-<timestamp>`) before going on.
+3. The replica carries the bucket with the next hourly run.
+
+A snapshot that fails to upload leaves an `ETCDSnapshotFile` whose `status.error` says why, and an event; the local copy is kept either way. These objects stay, so look for the newest one with `readyToUse: true`. No alert reads them yet.
+
+Restoring from the cloud copy, on a new cluster: copy the bucket back with the replica's own remotes (`rclone copy crypt:<the etcd bucket> <a directory on a server>`, step 3 of [restore from the replica](#restore-from-the-replica); the objects there are ciphertext), then start the first server from one snapshot with `k3s server --cluster-reset --cluster-reset-restore-path=<file>`. Nothing of it needs the servers' S3 settings, which would not exist yet. Not drilled yet.
 
 ## Alerts
 
@@ -269,4 +295,5 @@ Not drilled yet. On a new cluster, with the [break-glass bundle](#break-glass-bu
 
 - Stores other than an in-cluster RustFS: a cloud S3 as a store.
 - Claims of apps on an instance that reads another instance's Vault (`vault.hub`): the render refuses them.
-- Backups of etcd, and of apps' data other than Postgres and Longhorn volumes.
+- An alert on a stale etcd snapshot: k3s reports them as `ETCDSnapshotFile` objects, which kube-state-metrics would have to expose.
+- Backups of apps' data other than Postgres, Longhorn volumes and etcd.
