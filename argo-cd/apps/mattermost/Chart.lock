@@ -1,12 +1,12 @@
 dependencies:
 - name: mattermost-team-edition
   repository: https://helm.mattermost.com
-  version: 6.6.115
+  version: 6.6.116
 - name: cluster
   repository: https://cloudnative-pg.github.io/charts
   version: 0.9.0
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.2
-digest: sha256:b4eb4f1a4c86e1844c6b813e2a7b4c1b0c736752c29f7a287390c94c5411f0a8
-generated: "2026-12-18T09:35:40.48490985Z"
+digest: sha256:251c26deccc649ac131900fa85d26d49bb8129c58dd7c64bd77b96c7eb7d911d
+generated: "2026-12-19T07:36:01.343075532Z"
