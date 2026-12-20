@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.30.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.29.0...catalog-v0.30.0) (2026-12-20)
+
+
+### Features
+
+* **k3s:** add an app that writes the secret k3s uploads etcd snapshots with ([17582f9](https://github.com/this-is-tobi/ohmlab/commit/17582f980eeab4beda322c13334041f081f46958))
+* **longhorn:** back volumes up to the backups store through a volumes claim ([8b81093](https://github.com/this-is-tobi/ohmlab/commit/8b8109332f9902a993944ef7d808d28a75b1878a))
+* **storage:** let a store admit the nodes themselves ([447b203](https://github.com/this-is-tobi/ohmlab/commit/447b203c3d01d62345b0c517159ca7b1b9c4a347))
+
+
+### Bug Fixes
+
+* **deps:** update kube-prometheus-stack docker tag to v96.9.1 ([b5a0899](https://github.com/this-is-tobi/ohmlab/commit/b5a0899b296b66d9e8a64df9dbe7cdef385e2905))
+* **k3s:** write the bucket lookup type in a form the instance checks follow ([e7d5138](https://github.com/this-is-tobi/ohmlab/commit/e7d5138db075cbca23d42fa2cf78a496eba6f192))
+* **storage:** validate an instance that has a cloud replica ([a479fa7](https://github.com/this-is-tobi/ohmlab/commit/a479fa7c27bc6f4727f1c94427626d746ce0142a))
+
 ## [0.29.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.28.1...catalog-v0.29.0) (2026-12-19)
 
 
