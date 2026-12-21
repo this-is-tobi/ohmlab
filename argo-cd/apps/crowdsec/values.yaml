@@ -570,7 +570,7 @@ grafanaReader:
   - events
   - meta
   # Only for its psql: the image of the Postgres major in use.
-  image: ghcr.io/cloudnative-pg/postgresql:17.12-202612140810-standard-trixie@sha256:62cafa130f7d25a361fbd8aed057890ca63452ef52fad3599003b145b9be6cf2
+  image: ghcr.io/cloudnative-pg/postgresql:17.12-202612210809-standard-trixie@sha256:dc2d793bc3dcadc6b956ebe666f0f16e56e8112feda6d3940b9f7d6f37cd7e8b
   resources:
     requests:
       cpu: 10m
