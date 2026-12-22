@@ -7,7 +7,8 @@
 # its endpoint's port, so a subchart that renames a label or a port fails here
 # rather than as a target that is never scraped. Then the shape of a cluster
 # that reads a remote Vault: VSO alone, its default connection on the hub.
-# Last, the catalog's Keycloak client allows only the callback Vault's UI sends.
+# The Vault pods stay on different nodes. Last, the catalog's Keycloak client
+# allows only the callback Vault's UI sends.
 #
 #   test-vault-operator-chart.sh
 #
@@ -75,6 +76,21 @@ got=$(audit "$work/noaudit.yaml")
 render "$work/ownaudit.yaml" --set-json 'vault.externalConfig.audit=[{"type":"file","path":"disk","options":{"file_path":"/tmp/a"}}]'
 got=$(audit "$work/ownaudit.yaml" | jq -c '[.[].path]')
 [ "$got" = '["disk","stdout"]' ] || fail "an instance's audit devices must be kept beside stdout, got '$got'"
+
+# Two Vault pods on one node lose the raft quorum with it. The scheduler keeps
+# them apart where it can, by the label the operator gives them, and an instance
+# with enough nodes makes that a condition.
+vault_spec() { yq -o=json -I=0 'select(.kind == "Vault") | .spec' "$1"; }
+apart='{"labelSelector":{"matchLabels":{"app.kubernetes.io/name":"vault"}},"topologyKey":"kubernetes.io/hostname"}'
+got=$(vault_spec "$work/bare.yaml" | jq -cS '.affinity')
+want="{\"podAntiAffinity\":{\"preferredDuringSchedulingIgnoredDuringExecution\":[{\"podAffinityTerm\":$apart,\"weight\":100}]}}"
+[ "$got" = "$want" ] || fail "the Vault pods must prefer different nodes, got '$got'"
+render "$work/apart.yaml" --set-json "vault.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution=[$apart]"
+got=$(vault_spec "$work/apart.yaml" | jq -cS '.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution')
+[ "$got" = "[$apart]" ] || fail "an instance must be able to require different nodes, got '$got'"
+render "$work/anywhere.yaml" --set vault.affinity=null
+got=$(vault_spec "$work/anywhere.yaml" | jq -c 'has("affinity")')
+[ "$got" = false ] || fail "vault.affinity=null must leave no affinity, got '$got'"
 
 # Each Argo CD reads only its own tier's path: the core one's holds the
 # credentials of the clusters it deploys to, which a tenant must not read.
@@ -256,5 +272,5 @@ got=$(yq -I=0 'select(.kind == "ConfigMap" and .metadata.name == "backup-vault-s
 got=$(yq -o=json -I=0 'select(.kind == "ConfigMap" and .metadata.name == "backup-vault-snapshot") | .data' "$work/backup.yaml" | jq -c '[.VAULT_CACERT, .RCLONE_CA_CERT, .RETENTION]')
 [ "$got" = '["/etc/ohmlab/vault-ca/ca.crt","/etc/ohmlab/store-ca/ca.crt","30d"]' ] || fail "the snapshot job's CA paths and retention, got $got"
 
-[ "$failures" -eq 0 ] && echo "ok   vault-operator chart: monitors gated on the Prometheus Operator API, each selecting its Service and port; each Argo CD reads its own tier's path; VSO alone for a remote Vault; routes admit gateway.sourceRange; Keycloak allows Vault's UI callback alone; the storage target's policy and role, the vault target kept off the claims' records, the snapshot job's identity, record and CA mounts"
+[ "$failures" -eq 0 ] && echo "ok   vault-operator chart: monitors gated on the Prometheus Operator API, each selecting its Service and port; each Argo CD reads its own tier's path; VSO alone for a remote Vault; routes admit gateway.sourceRange; the Vault pods kept on different nodes; Keycloak allows Vault's UI callback alone; the storage target's policy and role, the vault target kept off the claims' records, the snapshot job's identity, record and CA mounts"
 exit "$failures"

@@ -75,6 +75,19 @@ vault:
   size: 3
   nodeSelector:
     node-type: worker
+  # Two Vault pods on one node lose the raft quorum with it. Preferred, so that
+  # a small cluster still starts them all; with more eligible nodes than pods,
+  # set requiredDuringSchedulingIgnoredDuringExecution, a list of the same
+  # terms without the weight.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: vault
+          topologyKey: kubernetes.io/hostname
   image:
     repository: hashicorp/vault
     tag: 2.2.3
