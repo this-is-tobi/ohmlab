@@ -61,6 +61,12 @@ spec:
             - name: CRYPT_PASSWORD2
               valueFrom:
                 secretKeyRef: {name: {{ $name }}-crypt, key: PASSWORD2}
+            {{- /* Empty until ohmlab rotate replaces the passwords, which come with a prefix of their own. */}}
+            {{- range $env, $key := dict "CRYPT_PREFIX" "PREFIX" "PREVIOUS_PREFIX" "PREVIOUS_PREFIX" "PREVIOUS_CRYPT_PASSWORD" "PREVIOUS_PASSWORD" "PREVIOUS_CRYPT_PASSWORD2" "PREVIOUS_PASSWORD2" }}
+            - name: {{ $env }}
+              valueFrom:
+                secretKeyRef: {name: {{ $name }}-crypt, key: {{ $key }}, optional: true}
+            {{- end }}
             {{- range $env, $key := dict "TARGET_PROVIDER" "provider" "TARGET_ENDPOINT" "endpoint" "TARGET_REGION" "region" "TARGET_BUCKET" "bucket" "PREFIX" "prefix" "STORAGE_CLASS" "storageClass" }}
             - name: {{ $env }}
               valueFrom:

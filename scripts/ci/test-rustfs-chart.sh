@@ -162,8 +162,17 @@ check "the job runs unprivileged" "65534 true RuntimeDefault false true false AL
 check "the image is pinned by digest" "yes" "$(q "$pod | .containers[0].image" | grep -qE '^docker\.io/rclone/rclone:[0-9.]+@sha256:[a-f0-9]{64}$' && echo yes || echo no)"
 envs="$pod | .containers[0].env[]"
 check "the job's secrets come from the three Secrets" \
-  "rustfs-replica-crypt/PASSWORD rustfs-replica-crypt/PASSWORD2 rustfs-replica-source/ACCESS_KEY rustfs-replica-source/BUCKETS rustfs-replica-source/ENDPOINT rustfs-replica-source/REGION rustfs-replica-source/SECRET_KEY rustfs-replica-target/ACCESS_KEY rustfs-replica-target/SECRET_KEY" \
+  "rustfs-replica-crypt/PASSWORD rustfs-replica-crypt/PASSWORD2 rustfs-replica-crypt/PREFIX rustfs-replica-crypt/PREVIOUS_PASSWORD rustfs-replica-crypt/PREVIOUS_PASSWORD2 rustfs-replica-crypt/PREVIOUS_PREFIX rustfs-replica-source/ACCESS_KEY rustfs-replica-source/BUCKETS rustfs-replica-source/ENDPOINT rustfs-replica-source/REGION rustfs-replica-source/SECRET_KEY rustfs-replica-target/ACCESS_KEY rustfs-replica-target/SECRET_KEY" \
   "$(q "[$envs | select(.valueFrom.secretKeyRef) | .valueFrom.secretKeyRef.name + \"/\" + .valueFrom.secretKeyRef.key] | sort | join(\" \")")"
+# A Secret made before these keys existed must not keep the job from starting.
+check "the prefix that goes with the passwords, and the previous copy, are optional" \
+  "CRYPT_PREFIX PREVIOUS_CRYPT_PASSWORD PREVIOUS_CRYPT_PASSWORD2 PREVIOUS_PREFIX" \
+  "$(q "[$envs | select(.valueFrom.secretKeyRef.optional == true) | .name] | sort | join(\" \")")"
+check "the hourly job never deletes a copy" "0" "$(q "[$envs | select(.name == \"PURGE_PREVIOUS\")] | length")"
+crypt='select(.kind == "VaultStaticSecret" and .metadata.name == "rustfs-replica-crypt") | .spec.destination.transformation.templates'
+check "the passwords' Secret reads both copies' settings" \
+  "PASSWORD2=password2 PASSWORD=password PREFIX=prefix PREVIOUS_PASSWORD2=previousPassword2 PREVIOUS_PASSWORD=previousPassword PREVIOUS_PREFIX=previousPrefix" \
+  "$(q "[$crypt | to_entries | .[] | .key + \"=\" + (.value.text | capture(\".Secrets \\\"(?P<k>[^\\\"]+)\\\"\") | .k)] | sort | join(\" \")")"
 check "the job mounts its script, the store's CA and a writable /tmp" "/etc/ohmlab/store-ca /scripts /tmp" \
   "$(q "[$pod | .containers[0].volumeMounts[].mountPath] | sort | join(\" \")")"
 check "the job is not a dry run and refuses a shrink by default" "false false" "$(q "$envs | select(.name == \"DRY_RUN\") | .value") $(q "$envs | select(.name == \"ALLOW_SHRINK\") | .value")"
