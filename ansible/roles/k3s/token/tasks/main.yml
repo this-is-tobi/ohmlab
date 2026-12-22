@@ -1,0 +1,33 @@
+---
+# The token a node joins with, in token_join. What the primary uses now comes
+# first, then the file every run writes: a vaulted k3sToken may be older than the
+# last rotation, and a node given an old token does not start again.
+- name: Read the token the primary uses
+  ansible.builtin.slurp:
+    src: "{{ token_server_file }}"
+  delegate_to: "{{ token_primary }}"
+  register: token_in_use
+  failed_when: false
+  ignore_unreachable: true
+  no_log: true
+
+- name: Resolve the k3s join token
+  ansible.builtin.set_fact:
+    token_join: >-
+      {{ (token_in_use.content | default('') | b64decode | trim)
+         or (lookup('ansible.builtin.file',
+                    inventory_dir + '/group_vars/.k3sToken',
+                    errors='ignore') | default('', true) | trim)
+         or (k3sToken | default('') | trim) }}
+  no_log: true
+
+- name: Assert a k3s join token is available
+  ansible.builtin.assert:
+    that:
+      - token_join | length > 0
+    fail_msg: >-
+      No k3s join token available: {{ token_primary }} did not give one. Run the
+      play with it included, set vault_k3s_token in
+      inventory/group_vars/vault.yml, or make sure inventory/group_vars/.k3sToken
+      exists from a previous run.
+    quiet: true

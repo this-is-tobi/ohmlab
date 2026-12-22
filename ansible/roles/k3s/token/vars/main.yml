@@ -1,0 +1,11 @@
+---
+token_primary: "{{ groups['masters'][0] }}"
+# The token k3s keeps on a server, and the file every other node joins with.
+token_server_file: /var/lib/rancher/k3s/server/token
+token_join_file: /etc/rancher/k3s/token
+# How far a rotation went. On the primary: the hash of the token being
+# replaced, then "done" once k3s has another. On each node: there until its k3s
+# restarted with the new one.
+token_progress_file: /etc/rancher/k3s/token-rotation
+token_restart_file: /etc/rancher/k3s/restart-for-token
+token_snapshot: before-token-rotation

@@ -1,0 +1,31 @@
+---
+# Restarts k3s on a node that got a new token and does not use it yet. The play
+# takes the nodes one at a time, servers first: an agent needs a server that
+# knows the token. Pods keep running, the unit stops k3s alone.
+- name: Look whether this node has to restart
+  ansible.builtin.stat:
+    path: "{{ token_restart_file }}"
+  register: token_restart
+
+- name: Restart the node's k3s
+  when: token_restart.stat.exists
+  block:
+    - name: Check that the other servers keep the control plane
+      when: inventory_hostname in groups['masters']
+      vars:
+        common_upgrade_skip_gates: [nodes, upgrade-controller, storage, databases]
+      block:
+        - name: Pick a server that answers
+          ansible.builtin.include_role:
+            name: common/upgrade
+            tasks_from: ctl
+        - name: Read the state of the cluster
+          ansible.builtin.include_role:
+            name: common/upgrade
+            tasks_from: state
+        - name: Check the health gates
+          ansible.builtin.include_role:
+            name: common/upgrade
+            tasks_from: gates
+    - name: Restart k3s
+      ansible.builtin.import_tasks: restart-node.yml

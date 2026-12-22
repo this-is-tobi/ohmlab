@@ -1,0 +1,206 @@
+---
+# Makes a new token on the primary and gives it to every node, then to the
+# inventory. No k3s that runs is restarted here: see restart.yml.
+#
+# A node that starts with the old token once it is replaced does not come back,
+# so every node has to be reachable, and gets the new one before anything else.
+- name: Reach every node
+  ansible.builtin.ping:
+
+- name: Stop unless every node takes part
+  ansible.builtin.assert:
+    that:
+      - groups['masters'] | default([]) | length > 0
+      - groups['k3s'] | difference(ansible_play_hosts) | length == 0
+    fail_msg: >-
+      The token changes on every node at once: {{ groups['k3s'] | difference(ansible_play_hosts) | join(', ') }}
+      cannot be reached, or --limit leaves it out. Nothing was changed.
+    quiet: true
+  run_once: true
+
+- name: Look for the token file of the joining nodes
+  ansible.builtin.stat:
+    path: "{{ token_join_file }}"
+  register: token_join_stat
+
+- name: Stop unless this playbook deployed the node
+  ansible.builtin.assert:
+    that:
+      - token_join_stat.stat.exists
+    fail_msg: "{{ inventory_hostname }} has no {{ token_join_file }}: this playbook did not deploy it. Nothing was changed."
+    quiet: true
+  when: inventory_hostname != token_primary
+
+- name: Read how far a rotation went
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      sha256sum <{{ token_server_file }}
+      if [ -e {{ token_progress_file }} ]; then cat {{ token_progress_file }}; else echo none; fi
+  register: token_progress
+  delegate_to: "{{ token_primary }}"
+  run_once: true
+  changed_when: false
+  check_mode: false
+
+- name: Work out what is left of it
+  ansible.builtin.set_fact:
+    token_replaced: "{{ token_progress.stdout_lines[1] == 'done' }}"
+    token_unclear: "{{ token_progress.stdout_lines[1] not in ['none', 'done', token_progress.stdout_lines[0]] }}"
+
+# k3s changes the token on the server first, then encrypts the cluster's keys
+# with it: a failure in between looks the same from here, and giving the token
+# to every node would then stop them all.
+- name: Stop when nobody can tell whether k3s went through with it
+  ansible.builtin.fail:
+    msg: >-
+      A rotation stopped on {{ token_primary }} while k3s was replacing the token. Look for an error of that time in
+      `journalctl -u k3s` there. If there is none, k3s went through with it:
+      `echo done > {{ token_progress_file }}`, then run this again. If there is one, restart no k3s, and restore
+      the snapshot {{ token_snapshot }}-* with the old token.
+  when: token_unclear | bool
+  run_once: true
+
+- name: Say which node of the cluster this is
+  ansible.builtin.set_fact:
+    token_node: "{{ token_node_name }}"
+
+# Included, not imported: imported, a skipped task that loops still reads its
+# loop, which a task skipped before it was to set.
+- name: Check that the cluster can take it
+  when: not token_replaced | bool
+  run_once: true
+  vars:
+    common_upgrade_node_name: ""
+    # Restarting k3s moves no pod: volumes and databases have no say.
+    common_upgrade_skip_gates: [storage, databases]
+  block:
+    - name: Pick a server that answers
+      ansible.builtin.include_role:
+        name: common/upgrade
+        tasks_from: ctl
+    - name: Read the state of the cluster
+      ansible.builtin.include_role:
+        name: common/upgrade
+        tasks_from: state
+    - name: Check the health gates
+      ansible.builtin.include_role:
+        name: common/upgrade
+        tasks_from: gates
+    # It would keep the replaced token, and not start again.
+    - name: Stop when the cluster has a node the inventory does not
+      ansible.builtin.fail:
+        msg: >-
+          The cluster has nodes the inventory does not: {{ token_strangers | join(', ') }}. Add each one (with
+          common_upgrade_node_name when its name differs there), or `k3s kubectl delete node` one that is gone for
+          good. Nothing was changed.
+      vars:
+        token_strangers: >-
+          {{ common_upgrade_state.nodes | map(attribute='metadata.name')
+             | difference(groups['k3s'] | map('extract', hostvars, 'token_node')) }}
+      when: token_strangers | length > 0
+
+# In one shell, so that a lost connection does not separate the steps.
+- name: Replace the token on the primary
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      umask 077
+      sha256sum <{{ token_server_file }} >{{ token_progress_file }}
+      : >{{ token_restart_file }}
+      k3s etcd-snapshot save --name {{ token_snapshot }} >/dev/null
+      k3s token rotate >/dev/null
+      echo done >{{ token_progress_file }}
+  delegate_to: "{{ token_primary }}"
+  run_once: true
+  changed_when: true
+  when: not token_replaced | bool
+
+- name: Read the token in use now
+  ansible.builtin.slurp:
+    src: "{{ token_server_file }}"
+  delegate_to: "{{ token_primary }}"
+  run_once: true
+  register: token_new
+  no_log: true
+
+# Before the nodes: a run that stops halfway leaves the token in use here.
+- name: Give the inventory the new token
+  delegate_to: localhost
+  become: false
+  run_once: true
+  ansible.builtin.copy:
+    content: "{{ token_new.content | b64decode | trim }}"
+    dest: "{{ inventory_dir }}/group_vars/.k3sToken"
+    mode: "0600"
+  no_log: true
+
+- name: Read the token each node joins with
+  ansible.builtin.slurp:
+    src: "{{ token_join_file }}"
+  register: token_joined
+  no_log: true
+  when: inventory_hostname != token_primary
+
+# The k3s-masters play gives a server the token in use, and restarts nothing.
+- name: Read the token each server started with
+  ansible.builtin.slurp:
+    src: "{{ token_server_file }}"
+  register: token_started
+  failed_when: false
+  no_log: true
+  when: inventory_hostname in groups['masters']
+
+- name: Give each node the new token
+  when:
+    - inventory_hostname != token_primary
+    - >-
+      token_joined.content | b64decode | trim != token_new.content | b64decode | trim
+      or (inventory_hostname in groups['masters']
+          and token_started.content | default('') | b64decode | trim != token_new.content | b64decode | trim)
+  no_log: true
+  block:
+    # Before the file: stopped in between, the node is still known to need it.
+    - name: Note that the node has to restart
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ token_restart_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+    - name: Write the token
+      ansible.builtin.copy:
+        content: "{{ token_new.content | b64decode | trim }}"
+        dest: "{{ token_join_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+- name: Warn that the vaulted token is an old one
+  ansible.builtin.debug:
+    msg: >-
+      k3sToken (vault_k3s_token) is not the token in use. Empty it: the playbook reads the one of
+      {{ token_primary }}, then inventory/group_vars/.k3sToken.
+  run_once: true
+  when: k3sToken | default('') | trim not in ['', token_new.content | b64decode | trim]
+
+# These are down already, so they do not wait for their turn: with a server
+# down, the others could not restart without losing the control plane. An agent
+# waits, it needs servers that know the token.
+- name: Look for servers whose k3s does not run
+  ansible.builtin.systemd:
+    name: k3s
+  register: token_k3s_active
+  when: inventory_hostname in groups['masters']
+
+- name: Look for nodes that have to restart
+  ansible.builtin.stat:
+    path: "{{ token_restart_file }}"
+  register: token_restart
+
+- name: Bring back the servers that are down
+  ansible.builtin.import_tasks: restart-node.yml
+  when:
+    - inventory_hostname in groups['masters']
+    - token_restart.stat.exists
+    - token_k3s_active.status.ActiveState != 'active'

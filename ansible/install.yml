@@ -228,6 +228,84 @@
     - k3s-deploy
     - k3s-users
 
+# K3S - Replace the token servers and agents join with, after a leak
+# (`ohmlab rotate k3s-token`). Every node gets the new one at once, then the
+# servers restart one at a time, then the agents. Stopped anywhere, run it again:
+# it finishes what it began. Never with --limit.
+- name: Replace the K3S token
+  hosts: k3s
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - "{{ ansible_inventory_sources | first }}/group_vars/vault.yml"
+    - "{{ ansible_inventory_sources | first }}/group_vars/all.yml"
+    - "{{ ansible_inventory_sources | first }}/group_vars/k3s.yml"
+  tasks:
+    - name: Replace the K3S token
+      ansible.builtin.import_role:
+        name: k3s/token
+        tasks_from: rotate
+  tags:
+    - k3s-rotate-token
+    - never
+
+- name: Restart the K3S servers with the new token
+  hosts: masters
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  vars_files:
+    - "{{ ansible_inventory_sources | first }}/group_vars/vault.yml"
+    - "{{ ansible_inventory_sources | first }}/group_vars/all.yml"
+    - "{{ ansible_inventory_sources | first }}/group_vars/k3s.yml"
+  tasks:
+    - name: Restart the K3S servers with the new token
+      ansible.builtin.import_role:
+        name: k3s/token
+        tasks_from: restart
+  tags:
+    - k3s-rotate-token
+    - never
+
+- name: Restart the K3S agents with the new token
+  hosts: workers
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  vars_files:
+    - "{{ ansible_inventory_sources | first }}/group_vars/vault.yml"
+    - "{{ ansible_inventory_sources | first }}/group_vars/all.yml"
+    - "{{ ansible_inventory_sources | first }}/group_vars/k3s.yml"
+  tasks:
+    - name: Restart the K3S agents with the new token
+      ansible.builtin.import_role:
+        name: k3s/token
+        tasks_from: restart
+  tags:
+    - k3s-rotate-token
+    - never
+
+- name: End the K3S token rotation
+  hosts: masters[0]
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - "{{ ansible_inventory_sources | first }}/group_vars/vault.yml"
+    - "{{ ansible_inventory_sources | first }}/group_vars/all.yml"
+    - "{{ ansible_inventory_sources | first }}/group_vars/k3s.yml"
+  tasks:
+    - name: End the K3S token rotation
+      ansible.builtin.import_role:
+        name: k3s/token
+        tasks_from: finish
+  tags:
+    - k3s-rotate-token
+    - never
+
 # K3S - Destroy
 # `never` is load-bearing: without it, `--tags all` (run.sh's default) would
 # run this play right after the deploy plays and wipe the cluster it just
