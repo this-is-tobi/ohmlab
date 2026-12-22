@@ -22,7 +22,7 @@ gitea:
   image:
     registry: docker.gitea.com
     repository: gitea
-    tag: "1.27.3"
+    tag: "28.5.0"
   # The image is rootless (uid/gid 1000) but the chart leaves the security
   # context empty by default — declare it explicitly so the kyverno
   # require-non-root policy (which checks fields, not images) admits the pods.
