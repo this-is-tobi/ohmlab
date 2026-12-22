@@ -143,6 +143,18 @@ func (u *UI) Confirm(question string) (bool, error) {
 	if u.o.Mode != Human {
 		return false, fmt.Errorf("%s: no terminal to ask on, pass --yes to answer yes", question)
 	}
+	return u.yesNo(question)
+}
+
+// Ask is Confirm for what only a person can know: Yes does not answer it.
+func (u *UI) Ask(question string) (bool, error) {
+	if u.o.Mode != Human {
+		return false, fmt.Errorf("%s: no terminal to ask on, and only a person can answer", question)
+	}
+	return u.yesNo(question)
+}
+
+func (u *UI) yesNo(question string) (bool, error) {
 	fmt.Fprintf(u.o.Err, "%s [y/N] ", question)
 	line, err := u.in.ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -26,8 +27,8 @@ const (
 	unsealPrefix   = "vault-unseal-"
 )
 
-// errUnknown is a write whose outcome could not be read back: what it holds
-// may be in the Secret, so nothing that depends on it may be undone.
+// errUnknown is a write that may have landed, or may still: what it holds may
+// be in the Secret, so nothing that depends on it may be undone.
 var errUnknown = errors.New("cannot tell whether the Secret was written")
 
 // unsealSecret reads bank-vaults' Secret, and checks it can be worked with.
@@ -67,23 +68,58 @@ func shares(s *corev1.Secret, prefix string) []string {
 	return out
 }
 
-// update writes s, refused if the Secret changed since it was read, and reads
-// it back. What the Secret holds decides, not the answer to the write, which
-// can be lost: it fails with errUnknown when that cannot be read.
-func update(ctx context.Context, env Env, s *corev1.Secret) (*corev1.Secret, error) {
-	_, writeErr := env.Kube.CoreV1().Secrets(s.Namespace).Update(ctx, s, metav1.UpdateOptions{})
-	// The write may have landed though the command is being stopped.
-	ctx, stop := afterwards(ctx)
+// update makes one change to s, refused if the Secret changed since it was
+// read, and returns what the Secret holds then. A stopped command does not cut
+// the write short: its outcome would be unknown.
+//
+// It fails with errUnknown unless the API server refused the write.
+func update(ctx context.Context, env Env, s *corev1.Secret, change func(*corev1.Secret)) (*corev1.Secret, error) {
+	want := s.DeepCopy()
+	change(want)
+	ctx, stop := unstoppable(ctx, 30*time.Second)
 	defer stop()
+	_, writeErr := env.Kube.CoreV1().Secrets(s.Namespace).Update(ctx, want, metav1.UpdateOptions{})
 	got, readErr := unsealSecret(ctx, env)
 	switch {
 	case readErr != nil:
 		return nil, errors.Join(errUnknown, writeErr, readErr)
-	case maps.EqualFunc(got.Data, s.Data, bytes.Equal):
+	case sameChange(s.Data, want.Data, got.Data):
 		return got, nil
-	case writeErr != nil:
+	case refusedWrite(writeErr):
 		return nil, fmt.Errorf("write Secret %s/%s: %w", s.Namespace, s.Name, writeErr)
 	default:
-		return nil, fmt.Errorf("Secret %s/%s changed right after it was written", s.Namespace, s.Name)
+		return nil, errors.Join(errUnknown, writeErr)
 	}
+}
+
+// sameChange reports whether got holds every key that differs between before
+// and want as want has it. Another writer may have changed the others since.
+func sameChange(before, want, got map[string][]byte) bool {
+	for k, v := range want {
+		if old, ok := before[k]; ok && bytes.Equal(old, v) {
+			continue
+		}
+		if now, ok := got[k]; !ok || !bytes.Equal(now, v) {
+			return false
+		}
+	}
+	for k := range before {
+		_, wanted := want[k]
+		if _, there := got[k]; !wanted && there {
+			return false
+		}
+	}
+	return true
+}
+
+// refusedWrite reports whether the API server answered that it did not write.
+func refusedWrite(err error) bool {
+	return apierrors.IsConflict(err) || apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) ||
+		apierrors.IsInvalid(err) || apierrors.IsBadRequest(err) || apierrors.IsNotFound(err)
+}
+
+// unstoppable is for what has to go to its end once begun, or be undone, even
+// when the command is being stopped.
+func unstoppable(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), limit)
 }

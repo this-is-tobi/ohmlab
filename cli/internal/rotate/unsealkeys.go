@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 
@@ -38,7 +39,7 @@ func describeUnsealKeys(ctx context.Context, env Env) ([]string, error) {
 	var steps []string
 	if len(shares(s, nextPrefix)) > 0 {
 		steps = append(steps, "finish the run that stopped: ask Vault which keys it takes, and keep those")
-	} else if _, err := readyToRekey(ctx, c, s); err != nil {
+	} else if _, err := fullRecord(ctx, c, s); err != nil {
 		return nil, err
 	}
 	return append(steps,
@@ -49,19 +50,11 @@ func describeUnsealKeys(ctx context.Context, env Env) ([]string, error) {
 	), nil
 }
 
-// readyToRekey checks that the Secret holds every key and nobody else is
-// replacing them.
-func readyToRekey(ctx context.Context, c *vault.Client, s *corev1.Secret) (vault.SealStatus, error) {
+// fullRecord checks that the Secret holds as many unseal keys as Vault has.
+func fullRecord(ctx context.Context, c *vault.Client, s *corev1.Secret) (vault.SealStatus, error) {
 	seal, err := c.SealStatus(ctx)
-	if err != nil {
-		return seal, err
-	}
-	if n := len(shares(s, "")); n != seal.Shares {
-		return seal, fmt.Errorf("Secret %s/%s holds %d unseal keys, but Vault has %d", vaultNamespace, unsealName, n, seal.Shares)
-	}
-	running, err := c.RekeyRunning(ctx)
-	if err == nil && running {
-		err = fmt.Errorf("rekey: %w, then cancel it", vault.ErrAttemptRunning)
+	if n := len(shares(s, "")); err == nil && n != seal.Shares {
+		err = fmt.Errorf("Secret %s/%s holds %d unseal keys, but Vault has %d", vaultNamespace, unsealName, n, seal.Shares)
 	}
 	return seal, err
 }
@@ -72,6 +65,9 @@ func rotateUnsealKeys(ctx context.Context, env Env) error {
 		return err
 	}
 	defer stop()
+	if err := clearRootAttempt(ctx, env, c); err != nil {
+		return err
+	}
 
 	live := false
 	if len(shares(s, nextPrefix)) > 0 {
@@ -81,14 +77,28 @@ func rotateUnsealKeys(ctx context.Context, env Env) error {
 			return err
 		}
 	}
+	var made vault.Rekey
 	if !live {
+		if err := clearRekey(ctx, env, c); err != nil {
+			return err
+		}
 		step := env.UI.Step("Make new unseal keys")
-		s, err = rekey(ctx, env, c, s)
+		s, made, err = stage(ctx, env, c, s)
 		if step.Done(err) != nil {
 			return err
 		}
 	}
 
+	// Until Vault and the Secret agree again, no Vault pod that restarts can
+	// be unsealed: being stopped has to wait for the end.
+	ctx, done := unstoppable(ctx, 2*time.Minute)
+	defer done()
+	if !live {
+		if err := env.UI.Step("Have Vault switch to them").Done(c.VerifyRekey(ctx, made)); err != nil {
+			return fmt.Errorf("Vault may have switched to the new unseal keys: "+
+				"run ohmlab rotate --resume before any Vault pod restarts: %w", err)
+		}
+	}
 	step := env.UI.Step("Store them as the keys in use")
 	s, err = promote(ctx, env, s)
 	if step.Done(err) != nil {
@@ -104,33 +114,44 @@ func rotateUnsealKeys(ctx context.Context, env Env) error {
 	if step.Done(err) != nil {
 		return err
 	}
-	return env.UI.Step("Rotate the encryption key").Done(c.RotateEncryptionKey(ctx))
+	if err := env.UI.Step("Rotate the encryption key").Done(c.RotateEncryptionKey(ctx)); err != nil {
+		return err
+	}
+	env.UI.Info("The snapshots taken before now still open with the replaced keys: whoever holds both can read them.")
+	return nil
 }
 
-// rekey has Vault make new keys, stages them, and has Vault switch to them.
-func rekey(ctx context.Context, env Env, c *vault.Client, s *corev1.Secret) (*corev1.Secret, error) {
-	seal, err := readyToRekey(ctx, c, s)
+// clearRekey makes room for a rekey, as clearRootAttempt does for a root token.
+func clearRekey(ctx context.Context, env Env, c *vault.Client) error {
+	running, err := c.RekeyRunning(ctx)
+	if err != nil || !running {
+		return err
+	}
+	return cancelAttempt(ctx, env, "replace the unseal keys", c.CancelRekey)
+}
+
+// stage has Vault make new keys and stores them beside the ones in use. Vault
+// waits to be given them back before it switches.
+func stage(ctx context.Context, env Env, c *vault.Client, s *corev1.Secret) (*corev1.Secret, vault.Rekey, error) {
+	seal, err := fullRecord(ctx, c, s)
 	if err != nil {
-		return nil, err
+		return nil, vault.Rekey{}, err
 	}
 	made, err := c.StartRekey(ctx, shares(s, ""), seal.Shares, seal.Threshold)
 	if err != nil {
-		return nil, err
+		return nil, vault.Rekey{}, err
 	}
-	for i, k := range made.Keys {
-		s.Data[nextPrefix+unsealPrefix+strconv.Itoa(i)] = []byte(k)
-	}
-	staged, err := update(ctx, env, s)
+	staged, err := update(ctx, env, s, func(s *corev1.Secret) {
+		for i, k := range made.Keys {
+			s.Data[nextPrefix+unsealPrefix+strconv.Itoa(i)] = []byte(k)
+		}
+	})
 	if err != nil {
-		ctx, stop := afterwards(ctx)
+		ctx, stop := unstoppable(ctx, 30*time.Second)
 		defer stop()
-		return nil, errors.Join(err, c.CancelRekey(ctx))
+		return nil, vault.Rekey{}, errors.Join(err, c.CancelRekey(ctx))
 	}
-	if err := c.VerifyRekey(ctx, made); err != nil {
-		return nil, fmt.Errorf("Vault may have switched to the new unseal keys: "+
-			"run ohmlab rotate --resume before any Vault pod restarts: %w", err)
-	}
-	return staged, nil
+	return staged, made, nil
 }
 
 // settle ends a run that stopped with keys staged. It reports whether Vault
@@ -150,12 +171,13 @@ func settle(ctx context.Context, env Env, c *vault.Client, s *corev1.Secret) (*c
 		return nil, false, fmt.Errorf("Vault takes neither the unseal keys in use nor the staged ones of Secret %s/%s: "+
 			"do not restart it, it could not be unsealed", vaultNamespace, unsealName)
 	}
-	for k := range s.Data {
-		if strings.HasPrefix(k, nextPrefix+unsealPrefix) {
-			delete(s.Data, k)
+	s, err = update(ctx, env, s, func(s *corev1.Secret) {
+		for k := range s.Data {
+			if strings.HasPrefix(k, nextPrefix+unsealPrefix) {
+				delete(s.Data, k)
+			}
 		}
-	}
-	s, err = update(ctx, env, s)
+	})
 	return s, false, err
 }
 
@@ -173,19 +195,20 @@ func HalfDone(ctx context.Context, env Env) (bool, error) {
 // backups made with them, and drops the sets no backup needs any more.
 func promote(ctx context.Context, env Env, s *corev1.Secret) (*corev1.Secret, error) {
 	now := env.Now()
-	next := map[string][]byte{}
-	for k, v := range s.Data {
-		switch bare, staged := strings.CutPrefix(k, nextPrefix); {
-		case staged && strings.HasPrefix(bare, unsealPrefix):
-			next[bare] = v
-		case strings.HasPrefix(k, unsealPrefix):
-			next[breakglass.PreviousPrefix(now)+k] = v
-		case !breakglass.Expired(k, now):
-			next[k] = v
+	return update(ctx, env, s, func(s *corev1.Secret) {
+		data := map[string][]byte{}
+		for k, v := range s.Data {
+			switch bare, staged := strings.CutPrefix(k, nextPrefix); {
+			case staged && strings.HasPrefix(bare, unsealPrefix):
+				data[bare] = v
+			case strings.HasPrefix(k, unsealPrefix):
+				data[breakglass.PreviousPrefix(now)+k] = v
+			case !breakglass.Expired(k, now):
+				data[k] = v
+			}
 		}
-	}
-	s.Data = next
-	return update(ctx, env, s)
+		s.Data = data
+	})
 }
 
 // takes reports whether Vault takes the unseal keys stored under prefix. The
@@ -199,7 +222,7 @@ func takes(ctx context.Context, c *vault.Client, s *corev1.Secret, prefix string
 	if err != nil {
 		return false, err
 	}
-	ctx, stop := afterwards(ctx)
+	ctx, stop := unstoppable(ctx, 30*time.Second)
 	defer stop()
 	return true, c.RevokeAccessor(ctx, accessor)
 }

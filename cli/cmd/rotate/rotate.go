@@ -141,7 +141,7 @@ func run(ctx context.Context, env rotate.Env, cluster string, o options) error {
 	if err != nil {
 		return err
 	}
-	items, err := rotate.Pick(names)
+	items, err := order(ctx, env, journal, names)
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func run(ctx context.Context, env rotate.Env, cluster string, o options) error {
 
 	var before breakglass.Bundle
 	if !o.dryRun {
-		if before, err = checkBundle(ctx, env, cluster, o, names); err != nil {
+		if before, err = checkBundle(ctx, env, cluster, o); err != nil {
 			return err
 		}
 	}
@@ -174,17 +174,60 @@ func run(ctx context.Context, env rotate.Env, cluster string, o options) error {
 
 	runErr := rotate.Run(ctx, env, items, journal, o.journal)
 	if runErr != nil {
-		runErr = fmt.Errorf("%w\nWhat is done is recorded. Finish with: ohmlab rotate --resume --bundle <new file>", runErr)
+		runErr = fmt.Errorf("%w\nWhat is done is recorded. Finish with: ohmlab rotate --resume --bundle <new file>%s", runErr, withoutCloudKey(journal.Left()))
 	}
 	if err := errors.Join(runErr, writeBundle(ctx, env, cluster, o, before)); err != nil {
 		return err
 	}
+	var unfinished error
 	if left := journal.Left(); len(left) > 0 {
-		env.UI.Warn("the run started on %s still has to do %s: ohmlab rotate --resume",
+		unfinished = fmt.Errorf("the run started on %s still has to do %s: ohmlab rotate --resume",
 			journal.Started.Local().Format("2 January at 15:04"), strings.Join(left, ", "))
-		return nil
 	}
-	return stillExposed(env.UI, journal.Exposed)
+	return errors.Join(unfinished, stillExposed(env.UI, journal.Exposed))
+}
+
+// withoutCloudKey says how to go on when the cloud key, which depends on a
+// provider and on a copy, holds back what does not.
+func withoutCloudKey(left []string) string {
+	name := rotate.CloudKey().Name
+	if !slices.Contains(left, name) || len(left) == 1 {
+		return ""
+	}
+	others := slices.DeleteFunc(slices.Clone(left), func(l string) bool { return l == name })
+	return "\nTo do the rest before the cloud key: ohmlab rotate " + strings.Join(others, " ") + " --bundle <new file>"
+}
+
+// order returns the items named, in the order to take them. Unseal keys a run
+// left half replaced come first, asked for or not: until they are settled the
+// other items work with keys Vault may no longer take.
+func order(ctx context.Context, env rotate.Env, journal *rotate.Journal, names []string) ([]rotate.Item, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	staged, err := rotate.HalfDone(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	first := rotate.UnsealKeys().Name
+	if staged && !slices.Contains(names, first) {
+		names = append(slices.Clone(names), first)
+		journal.Add([]string{first}, "")
+	}
+	items, err := rotate.Pick(names)
+	if staged {
+		env.UI.Info("An earlier run stopped halfway through the unseal keys: they come first.")
+		slices.SortStableFunc(items, func(a, b rotate.Item) int {
+			switch first {
+			case a.Name:
+				return -1
+			case b.Name:
+				return 1
+			}
+			return 0
+		})
+	}
+	return items, err
 }
 
 // request works out the items to replace, and the journal of the run: the one
@@ -223,7 +266,7 @@ func request(ctx context.Context, env rotate.Env, o options) (*rotate.Journal, [
 			return nil, nil, err
 		}
 		if !staged {
-			return nil, nil, errors.New("nothing to resume on this cluster")
+			return nil, nil, errors.New("no run is recorded on this computer, and none stopped halfway through the unseal keys: name what to replace, or say what leaked with --exposed")
 		}
 		names = []string{rotate.UnsealKeys().Name}
 	}
@@ -236,7 +279,7 @@ func request(ctx context.Context, env rotate.Env, o options) (*rotate.Journal, [
 
 // checkBundle makes sure the bundle can be written once the secrets changed,
 // and returns the one of now.
-func checkBundle(ctx context.Context, env rotate.Env, cluster string, o options, names []string) (breakglass.Bundle, error) {
+func checkBundle(ctx context.Context, env rotate.Env, cluster string, o options) (breakglass.Bundle, error) {
 	if o.bundle == "" {
 		return breakglass.Bundle{}, errors.New("pass --bundle <new file>: the break-glass bundle in the password manager will no longer open this cluster")
 	}
@@ -251,9 +294,7 @@ func checkBundle(ctx context.Context, env rotate.Env, cluster string, o options,
 	}
 	b, err := collect(ctx, env, cluster, o)
 	if errors.Is(err, breakglass.ErrHalfDone) {
-		if slices.Contains(names, rotate.UnsealKeys().Name) {
-			return breakglass.Bundle{}, nil // this run finishes it
-		}
+		return breakglass.Bundle{}, nil // this run begins by finishing it
 	}
 	return b, err
 }

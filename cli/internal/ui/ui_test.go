@@ -209,3 +209,17 @@ func TestSecretReturnsWhatWasTyped(t *testing.T) {
 		t.Error("a program was asked for a secret")
 	}
 }
+
+// Some answers are facts only a person knows: --yes does not give them.
+func TestAskIgnoresYes(t *testing.T) {
+	for in, want := range map[string]bool{"y\n": true, "n\n": false, "\n": false, "": false} {
+		got, err := New(Options{Out: io.Discard, Err: io.Discard, In: strings.NewReader(in), Mode: Human, Yes: true}).Ask("Is it deleted?")
+		if err != nil || got != want {
+			t.Errorf("%q: %v, %v, want %v", in, got, err, want)
+		}
+	}
+	_, err := New(Options{Out: io.Discard, Err: io.Discard, In: strings.NewReader("y\n"), Mode: JSON, Yes: true}).Ask("Is it deleted?")
+	if err == nil || !strings.Contains(err.Error(), "terminal") || strings.Contains(err.Error(), "--yes") {
+		t.Errorf("error %v, want one asking for a terminal, without offering --yes", err)
+	}
+}

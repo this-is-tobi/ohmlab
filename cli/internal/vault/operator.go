@@ -189,6 +189,11 @@ func cleanup(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 }
 
+// neverBegan reports whether Vault answered that it did not begin an attempt:
+// there is then nothing of ours to cancel. An answer that was lost says no
+// such thing.
+func neverBegan(status int, err error) bool { return err != nil && status != 0 }
+
 type attempt struct {
 	Started      bool   `json:"started"`
 	Nonce        string `json:"nonce"`
@@ -197,29 +202,45 @@ type attempt struct {
 	EncodedToken string `json:"encoded_token"`
 }
 
-// GenerateRoot makes a new root token with the unseal keys, and returns it.
+// GenerateRootRunning reports whether an attempt to make a root token waits
+// for unseal keys.
+func (c *Client) GenerateRootRunning(ctx context.Context) (bool, error) {
+	var state attempt
+	_, err := c.operate(ctx, "read the root token attempt", http.MethodGet, "/v1/sys/generate-root/attempt", nil, &state)
+	return state.Started, err
+}
+
+// CancelGenerateRoot drops a running attempt to make a root token.
+func (c *Client) CancelGenerateRoot(ctx context.Context) error {
+	_, err := c.operate(ctx, "cancel the root token attempt", http.MethodDelete, "/v1/sys/generate-root/attempt", nil, nil)
+	return err
+}
+
+// GenerateRoot makes a new root token with the unseal keys, and returns it. It
+// leaves no attempt behind when it fails.
 func (c *Client) GenerateRoot(ctx context.Context, shares []string) (string, error) {
 	const op = "make a root token"
-	var state attempt
-	if _, err := c.operate(ctx, op, http.MethodGet, "/v1/sys/generate-root/attempt", nil, &state); err != nil {
+	running, err := c.GenerateRootRunning(ctx)
+	if err != nil {
 		return "", err
 	}
-	if state.Started {
+	if running {
 		return "", fmt.Errorf("%s: %w", op, ErrAttemptRunning)
 	}
 	var started attempt
-	if _, err := c.operate(ctx, op, http.MethodPut, "/v1/sys/generate-root/attempt", map[string]any{}, &started); err != nil {
-		return "", err
-	}
-	done := false
+	status, err := c.operate(ctx, op, http.MethodPut, "/v1/sys/generate-root/attempt", map[string]any{}, &started)
+	done := neverBegan(status, err)
 	defer func() {
 		if done {
 			return
 		}
 		ctx, stop := cleanup(ctx)
 		defer stop()
-		_, _ = c.operate(ctx, op, http.MethodDelete, "/v1/sys/generate-root/attempt", nil, nil)
+		_ = c.CancelGenerateRoot(ctx)
 	}()
+	if err != nil {
+		return "", err
+	}
 	var last attempt
 	for _, share := range shares {
 		status, err := c.operate(ctx, op, http.MethodPut, "/v1/sys/generate-root/update", map[string]any{"key": share, "nonce": started.Nonce}, &last)
@@ -273,10 +294,8 @@ func (c *Client) StartRekey(ctx context.Context, current []string, shares, thres
 	const op = "rekey"
 	var started rekeyReply
 	in := map[string]any{"secret_shares": shares, "secret_threshold": threshold, "require_verification": true}
-	if _, err := c.operate(ctx, op, http.MethodPut, "/v1/sys/rekey/init", in, &started); err != nil {
-		return Rekey{}, err
-	}
-	done := false
+	status, err := c.operate(ctx, op, http.MethodPut, "/v1/sys/rekey/init", in, &started)
+	done := neverBegan(status, err)
 	defer func() {
 		if done {
 			return
@@ -285,6 +304,9 @@ func (c *Client) StartRekey(ctx context.Context, current []string, shares, thres
 		defer stop()
 		_ = c.CancelRekey(ctx)
 	}()
+	if err != nil {
+		return Rekey{}, err
+	}
 	var last rekeyReply
 	for _, share := range current {
 		status, err := c.operate(ctx, op, http.MethodPut, "/v1/sys/rekey/update", map[string]any{"key": share, "nonce": started.Nonce}, &last)

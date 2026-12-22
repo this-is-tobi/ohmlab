@@ -3,6 +3,7 @@ package rotate
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,7 +15,12 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
+	"k8s.io/client-go/rest"
+	k8stesting "k8s.io/client-go/testing"
 	"sigs.k8s.io/yaml"
 
 	"github.com/this-is-tobi/ohmlab/cli/internal/breakglass"
@@ -147,7 +153,7 @@ func TestEverythingIsCheckedBeforeAnythingRotates(t *testing.T) {
 			},
 			want: "--exposed",
 		},
-		"nothing to resume": {o: func(b *bench) options { return options{resume: true, noK3s: true, bundle: b.file("new.yaml")} }, want: "resume"},
+		"nothing to resume": {o: func(b *bench) options { return options{resume: true, noK3s: true, bundle: b.file("new.yaml")} }, want: "this computer"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
@@ -320,5 +326,120 @@ func TestResumeStillSaysWhatIsLeft(t *testing.T) {
 	err := b.run(t, options{resume: true, noK3s: true, bundle: b.file("newer.yaml")})
 	if err == nil || !strings.Contains(err.Error(), "still exposed") || !strings.Contains(b.out.String(), "k3s token") {
 		t.Errorf("error %v, output:\n%s", err, b.out.String())
+	}
+}
+
+// Between Vault switching and the Secret saying so, nothing else can run: the
+// other items need keys that work.
+func TestHalfDoneUnsealKeysComeFirstWhateverIsAsked(t *testing.T) {
+	for name, o := range map[string]options{
+		"the same command": {items: []string{"vault-root", "unseal-keys"}},
+		"another item":     {items: []string{"vault-root"}},
+		"resume":           {resume: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.loseSecondWrite()
+			if err := b.run(t, options{items: []string{"vault-root", "unseal-keys"}, noK3s: true, bundle: b.file("a.yaml")}); err == nil {
+				t.Fatal("no error")
+			}
+			b.answer(ui.Human, "rotate\n")
+			o.noK3s, o.bundle = true, b.file("b.yaml")
+			if err := b.run(t, o); err != nil {
+				t.Fatal(err)
+			}
+			got := b.bundle(t, "b.yaml")
+			if !slices.Contains(b.LiveShares(), got.Vault.UnsealKeys[0]) || !b.ValidToken(got.Vault.RootToken) || b.ValidToken(b.RootToken) {
+				t.Error("the bundle must open Vault, and the leaked token must not")
+			}
+		})
+	}
+}
+
+// loseSecondWrite has the unseal keys' promotion fail once: the root token is
+// written first, then the staged keys, then them.
+func (b *bench) loseSecondWrite() {
+	n := 0
+	b.kube.PrependReactor("update", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if n++; n == 3 {
+			return true, nil, errors.New("connection reset")
+		}
+		return false, nil, nil
+	})
+}
+
+func TestWhatIsLeftIsSaidEvenWhenAnotherRunIsUnfinished(t *testing.T) {
+	b := newBench(t)
+	b.Fail("sys/rekey/update", http.StatusInternalServerError)
+	if err := b.run(t, options{items: []string{"unseal-keys"}, noK3s: true, bundle: b.file("a.yaml")}); err == nil {
+		t.Fatal("no error")
+	}
+	b.answer(ui.Human, "rotate\n")
+	b.out.Reset()
+	err := b.run(t, options{exposed: "vault-root", noK3s: true, bundle: b.file("b.yaml")})
+	if err == nil {
+		t.Fatal("exit 0, though every value in Vault is still exposed")
+	}
+	for _, want := range []string{"every value stored in Vault", "unseal-keys", "--resume"} {
+		if !strings.Contains(b.out.String()+err.Error(), want) {
+			t.Errorf("nothing says %q:\n%s\n%v", want, b.out.String(), err)
+		}
+	}
+}
+
+// strict is a cluster that, unlike the fake, heeds the caller's context when a
+// Secret is read.
+type strict struct {
+	kubernetes.Interface
+	corev1client.CoreV1Interface
+	corev1client.SecretInterface
+}
+
+func (s strict) CoreV1() corev1client.CoreV1Interface { return s }
+
+func (s strict) Secrets(namespace string) corev1client.SecretInterface {
+	s.SecretInterface = s.CoreV1Interface.Secrets(namespace)
+	return s
+}
+
+func (s strict) Get(ctx context.Context, name string, o metav1.GetOptions) (*corev1.Secret, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return s.SecretInterface.Get(ctx, name, o)
+}
+
+// RESTClient is in two of the interfaces above.
+func (s strict) RESTClient() rest.Interface { return nil }
+
+// Stopping the command must not cost the owner the bundle of what changed.
+func TestTheBundleIsWrittenWhenTheRunIsStopped(t *testing.T) {
+	b := newBench(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	b.OnAnswer = func(_, path string) {
+		if path == "auth/token/revoke-self" {
+			cancel()
+		}
+	}
+	b.env.Kube = strict{Interface: b.kube, CoreV1Interface: b.kube.CoreV1()}
+	err := run(ctx, b.env, "lab", b.options(options{items: []string{"vault-root", "unseal-keys"}, noK3s: true, bundle: b.file("new.yaml")}))
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("error %v, want one saying it was stopped", err)
+	}
+	if !b.ValidToken(b.bundle(t, "new.yaml").Vault.RootToken) || b.ValidToken(b.RootToken) {
+		t.Error("the bundle must hold the new root token, and the old one be revoked")
+	}
+}
+
+func TestAStuckCloudKeyDoesNotHoldBackTheRest(t *testing.T) {
+	got := withoutCloudKey([]string{"cloud-key", "vault-root", "unseal-keys"})
+	if !strings.Contains(got, "ohmlab rotate vault-root unseal-keys") {
+		t.Errorf("%q does not say how to go on without the cloud key", got)
+	}
+	for _, left := range [][]string{{"cloud-key"}, {"unseal-keys"}, nil} {
+		if got := withoutCloudKey(left); got != "" {
+			t.Errorf("%v: %q", left, got)
+		}
 	}
 }

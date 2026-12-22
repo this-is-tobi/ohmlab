@@ -183,3 +183,19 @@ func TestErrorsCarryNoToken(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// A token can expire between the list and its lookup.
+func TestOtherRootTokensSkipsOneThatIsGone(t *testing.T) {
+	s := vaulttest.New(t, vaulttest.Options{})
+	gone := s.AddRootToken("gone")
+	s.AddRootToken("stays")
+	s.OnAnswer = func(_, path string) {
+		if path == "auth/token/accessors" {
+			s.DropToken(gone)
+		}
+	}
+	others, err := operator(t, s).OtherRootTokens(t.Context())
+	if err != nil || len(others) != 1 || others[0].DisplayName != "stays" {
+		t.Errorf("%+v, %v", others, err)
+	}
+}
