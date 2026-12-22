@@ -190,7 +190,7 @@ func TestWithNoArgumentItListsWhatItCanRotate(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.untouched(t)
-	for _, want := range []string{"cloud-key", "vault-root", "unseal-keys", "--exposed", "kubeconfig"} {
+	for _, want := range []string{"cloud-key", "vault-root", "unseal-keys", "k3s-token", "replica-passwords", "--exposed", "kubeconfig"} {
 		if !strings.Contains(b.out.String(), want) {
 			t.Errorf("the list lacks %s:\n%s", want, b.out.String())
 		}
@@ -290,10 +290,8 @@ func TestExposedEndsWithAnErrorWhileSomethingIsLeft(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "still exposed") {
 		t.Errorf("error %v, want one saying something is still exposed", err)
 	}
-	for _, want := range []string{"k3s token", "crypt passwords", "cluster CA"} {
-		if !strings.Contains(b.out.String(), want) {
-			t.Errorf("%s is not listed as left:\n%s", want, b.out.String())
-		}
+	if want := "every Kubernetes Secret and the cluster CA"; !strings.Contains(b.out.String(), want) {
+		t.Errorf("%s is not listed as left:\n%s", want, b.out.String())
 	}
 	if b.ValidToken(b.RootToken) || len(b.bundle(t, "new.yaml").Vault.PreviousUnsealKeys) != 1 {
 		t.Error("what could be rotated was not")
@@ -324,7 +322,7 @@ func TestResumeStillSaysWhatIsLeft(t *testing.T) {
 	b.answer(ui.Human, "rotate\n")
 	b.out.Reset()
 	err := b.run(t, options{resume: true, noK3s: true, bundle: b.file("newer.yaml")})
-	if err == nil || !strings.Contains(err.Error(), "still exposed") || !strings.Contains(b.out.String(), "k3s token") {
+	if err == nil || !strings.Contains(err.Error(), "still exposed") || !strings.Contains(b.out.String(), "the cluster CA") {
 		t.Errorf("error %v, output:\n%s", err, b.out.String())
 	}
 }
@@ -432,14 +430,21 @@ func TestTheBundleIsWrittenWhenTheRunIsStopped(t *testing.T) {
 	}
 }
 
-func TestAStuckCloudKeyDoesNotHoldBackTheRest(t *testing.T) {
-	got := withoutCloudKey([]string{"cloud-key", "vault-root", "unseal-keys"})
-	if !strings.Contains(got, "ohmlab rotate vault-root unseal-keys") {
-		t.Errorf("%q does not say how to go on without the cloud key", got)
-	}
-	for _, left := range [][]string{{"cloud-key"}, {"unseal-keys"}, nil} {
-		if got := withoutCloudKey(left); got != "" {
-			t.Errorf("%v: %q", left, got)
+// A cloud key needs its provider, the token every node: neither holds back the
+// items that need the cluster alone.
+func TestAStuckItemDoesNotHoldBackTheRest(t *testing.T) {
+	for _, tt := range []struct {
+		left []string
+		want string
+	}{
+		{[]string{"cloud-key", "vault-root", "unseal-keys"}, "ohmlab rotate vault-root unseal-keys"},
+		{[]string{"replica-passwords", "k3s-token"}, "ohmlab rotate replica-passwords"},
+		{left: []string{"cloud-key"}},
+		{left: []string{"unseal-keys", "k3s-token"}},
+		{},
+	} {
+		if got := theRest(tt.left); !strings.Contains(got, tt.want) || (tt.want == "") != (got == "") {
+			t.Errorf("%v left: %q, want it to say %q", tt.left, got, tt.want)
 		}
 	}
 }

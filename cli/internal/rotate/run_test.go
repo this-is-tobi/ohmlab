@@ -107,30 +107,50 @@ func TestResumeRunsOnlyWhatIsLeft(t *testing.T) {
 	}
 }
 
-func TestAFinishedRunRemovesItsJournal(t *testing.T) {
+// The bundle is still to write: the command ends the journal once it is.
+func TestAFinishedRunKeepsItsJournal(t *testing.T) {
 	var r recorder
 	env, _ := screen()
 	path := filepath.Join(t.TempDir(), "rotate.json")
 	if err := Run(t.Context(), env, []Item{r.item("a", nil)}, &Journal{Requested: []string{"a"}}, path); err != nil {
 		t.Fatal(err)
 	}
-	if left, err := LoadJournal(path); left != nil || err != nil {
+	if left, err := LoadJournal(path); err != nil || left == nil || len(left.Left()) != 0 {
 		t.Errorf("after a finished run: %+v, %v", left, err)
+	}
+}
+
+// One item that cannot be replaced here must not hold back the others.
+func TestAPlanThatFailsSaysHowToDoTheOthers(t *testing.T) {
+	var r recorder
+	env, _ := screen()
+	broken := r.item("b", nil)
+	broken.Describe = func(context.Context, Env) ([]string, error) { return nil, errors.New("no playbook") }
+	err := Plan(t.Context(), env, []Item{r.item("a", nil), broken, r.item("c", nil)})
+	if err == nil || !strings.Contains(err.Error(), "b: no playbook") || !strings.Contains(err.Error(), "ohmlab rotate a c") {
+		t.Errorf("error %v, want b's and how to do a and c", err)
+	}
+	if err := Plan(t.Context(), env, []Item{broken}); err == nil || strings.Contains(err.Error(), "ohmlab rotate") {
+		t.Errorf("error %v, want b's alone", err)
 	}
 }
 
 func TestTheJournalIsPrivate(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
-	path, err := JournalPath("arn:aws:eks:eu-west-3:1:cluster/prod")
+	path, err := JournalPath("arn:aws:eks:eu-west-3:1:cluster/prod", "uid-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if dir := filepath.Dir(path); filepath.Base(dir) != "ohmlab" {
 		t.Errorf("the journal is in %s: the context's name made a folder", dir)
 	}
-	if other, _ := JournalPath("arn:aws:eks:eu-west-3:1:cluster_prod"); other == path {
+	if other, _ := JournalPath("arn:aws:eks:eu-west-3:1:cluster_prod", "uid-1"); other == path {
 		t.Error("two contexts share a journal")
+	}
+	// A cluster made again keeps its context's name, and none of its secrets.
+	if other, _ := JournalPath("arn:aws:eks:eu-west-3:1:cluster/prod", "uid-2"); other == path {
+		t.Error("two clusters behind one context share a journal")
 	}
 	if err := (&Journal{Requested: []string{"a"}}).Save(path); err != nil {
 		t.Fatal(err)

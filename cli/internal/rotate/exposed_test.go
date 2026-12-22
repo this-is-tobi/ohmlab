@@ -15,7 +15,7 @@ func names(items []Item) []string {
 }
 
 func TestReach(t *testing.T) {
-	all := []string{"cloud-key", "vault-root", "unseal-keys"}
+	all := []string{"cloud-key", "vault-root", "unseal-keys", "k3s-token", "replica-passwords"}
 	for leaked, want := range map[string]struct {
 		items []string
 		left  []string // a word of each thing left, in order
@@ -23,8 +23,8 @@ func TestReach(t *testing.T) {
 		"cloud-key":   {items: []string{"cloud-key"}},
 		"vault-root":  {items: []string{"vault-root"}, left: []string{"every value stored in Vault"}},
 		"unseal-keys": {items: []string{"unseal-keys"}},
-		"bundle":      {items: all, left: []string{"k3s token", "crypt passwords", "cluster CA"}},
-		"k3s-token":   {left: []string{"k3s token", "cluster CA"}},
+		"bundle":      {items: all, left: []string{"every Kubernetes Secret and the cluster CA"}},
+		"k3s-token":   {items: []string{"k3s-token"}, left: []string{"cluster CA"}},
 		"kubeconfig":  {left: []string{"cluster CA"}},
 	} {
 		items, left, err := Reach(leaked)
@@ -63,7 +63,7 @@ func TestItemsRunInRevocationOrderWhateverTheArguments(t *testing.T) {
 	if _, err := Pick([]string{"vault-root", "door"}); err == nil || !strings.Contains(err.Error(), "door") || !strings.Contains(err.Error(), "unseal-keys") {
 		t.Errorf("error %v, want one naming the unknown item and the known ones", err)
 	}
-	if got := names(Items()); !slices.Equal(got, []string{"cloud-key", "vault-root", "unseal-keys"}) {
+	if got := names(Items()); !slices.Equal(got, []string{"cloud-key", "vault-root", "unseal-keys", "k3s-token", "replica-passwords"}) {
 		t.Errorf("order %v", got)
 	}
 }

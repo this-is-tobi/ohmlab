@@ -15,7 +15,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/this-is-tobi/ohmlab/cli/internal/ansible"
 	"github.com/this-is-tobi/ohmlab/cli/internal/config"
 	"github.com/this-is-tobi/ohmlab/cli/internal/provision"
 	"github.com/this-is-tobi/ohmlab/cli/internal/runner"
@@ -152,22 +151,11 @@ func run(ctx context.Context, r runner.Runner, u *ui.UI, out, errOut io.Writer, 
 	opts := provision.Options{Product: s.Product, Playbook: playbook, Inventory: s.Inventory, VaultPasswordFile: s.VaultPasswordFile,
 		Tags: tags, Extra: extra, NoColor: o.noColor}
 
-	problems := []error{ansible.Check(s.Product, s.VaultPasswordFile)}
-	if st, err := os.Stat(playbook); err != nil || !st.Mode().IsRegular() {
-		problems = append(problems, fmt.Errorf("no playbook at %s: pass --playbook, or --product with a checkout of ohmlab", playbook))
-	}
-	// The playbook reads the inventory's group_vars next to its hosts.
-	if st, err := os.Stat(s.Inventory); err != nil || !st.IsDir() {
-		problems = append(problems, fmt.Errorf("the inventory %s is not a directory laid out like the product's ansible/inventory-example: pass --inventory, set $ANSIBLE_INVENTORY or inventory in %s", s.Inventory, config.DefaultPath))
-	}
-	for _, p := range problems {
-		switch {
-		case p == nil:
-		case o.dryRun:
-			u.Warn("%v", p)
-		default:
+	for _, p := range provision.Problems(opts) {
+		if !o.dryRun {
 			return p
 		}
+		u.Warn("%v", p)
 	}
 	if !o.dryRun {
 		tools := []string{"ansible-playbook"}
@@ -251,22 +239,9 @@ func run(ctx context.Context, r runner.Runner, u *ui.UI, out, errOut io.Writer, 
 		c := st.cmd
 		c.Stdout, c.Stderr = stdout, errOut
 		step := u.Step(st.title)
-		if err := step.Done(failure(ctx, r.Run(ctx, c))); err != nil {
+		if err := step.Done(provision.Failure(ctx, r.Run(ctx, c))); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// failure words a tool's failure without its stderr, which is on screen
-// already.
-func failure(ctx context.Context, err error) error {
-	var exit *runner.ExitError
-	switch {
-	case !errors.As(err, &exit):
-		return err
-	case ctx.Err() != nil:
-		return fmt.Errorf("%s was interrupted", exit.Name)
-	}
-	return fmt.Errorf("%s exited %d", exit.Name, exit.Code)
 }
