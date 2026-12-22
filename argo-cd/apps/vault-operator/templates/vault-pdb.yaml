@@ -9,6 +9,6 @@ spec:
   maxUnavailable: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ .Values.vault.name }}
+      app.kubernetes.io/name: vault
       vault_cr: {{ .Values.vault.name }}
 {{- end }}
