@@ -1,0 +1,293 @@
+package rotate
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"strconv"
+	"time"
+
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/wait"
+
+	"github.com/this-is-tobi/ohmlab/cli/internal/breakglass"
+	"github.com/this-is-tobi/ohmlab/cli/internal/vault"
+)
+
+const (
+	// refreshKey makes the Vault Secrets Operator read Vault at once: it does
+	// so whenever an annotation of a VaultStaticSecret changes.
+	refreshKey = "ohmlab.fr/refresh"
+	// unprovenKey says when a key was stored that no copy has worked with yet.
+	unprovenKey = "ohmlab.fr/unproven-key"
+	// offerUnproven is how long such a key may be tried again rather than
+	// replaced: an older one may be what leaked.
+	offerUnproven = 24 * time.Hour
+)
+
+var staticSecrets = schema.GroupVersionResource{Group: "secrets.hashicorp.com", Version: "v1beta1", Resource: "vaultstaticsecrets"}
+
+// cloudReplica is a store's replica, and where its key comes from.
+type cloudReplica struct {
+	namespace, name         string // of its ConfigMap and of its CronJob
+	store, provider, bucket string
+	secret                  string
+	source                  *unstructured.Unstructured // the VaultStaticSecret
+	mount, path             string
+}
+
+func (r cloudReplica) String() string {
+	return fmt.Sprintf("the replica of %s (bucket %s at %s)", r.store, r.bucket, r.provider)
+}
+
+// CloudKey replaces the key each store's cloud replica is written with.
+func CloudKey() Item {
+	return Item{
+		Name:    "cloud-key",
+		Summary: "a new key for each store's cloud replica",
+		Describe: func(ctx context.Context, env Env) ([]string, error) {
+			replicas, err := cloudReplicas(ctx, env)
+			if err != nil {
+				return nil, err
+			}
+			if len(replicas) == 0 {
+				return []string{"nothing: no cloud replica on this cluster"}, nil
+			}
+			var steps []string
+			for _, r := range replicas {
+				steps = append(steps,
+					fmt.Sprintf("%s: you delete the leaked key at the provider, make a new one, and type it here", r),
+					fmt.Sprintf("write it to Vault at %s/%s, and run a copy with it", r.mount, r.path))
+			}
+			return steps, nil
+		},
+		Run: rotateCloudKeys,
+	}
+}
+
+func cloudReplicas(ctx context.Context, env Env) ([]cloudReplica, error) {
+	cms, err := env.Kube.CoreV1().ConfigMaps("").List(ctx, metav1.ListOptions{LabelSelector: breakglass.ReplicaLabel + "=true"})
+	if err != nil {
+		return nil, fmt.Errorf("list the replicas' ConfigMaps: %w", err)
+	}
+	var out []cloudReplica
+	for _, cm := range cms.Items {
+		r := cloudReplica{namespace: cm.Namespace, name: cm.Name, secret: cm.Data["targetSecret"],
+			store: cm.Data["store"], provider: cm.Data["provider"], bucket: cm.Data["bucket"]}
+		all, err := env.Dynamic.Resource(staticSecrets).Namespace(r.namespace).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, fmt.Errorf("list the VaultStaticSecrets of %s: %w", r.namespace, err)
+		}
+		for i := range all.Items {
+			if name, _, _ := unstructured.NestedString(all.Items[i].Object, "spec", "destination", "name"); name == r.secret {
+				r.source = &all.Items[i]
+				r.mount, _, _ = unstructured.NestedString(r.source.Object, "spec", "mount")
+				r.path, _, _ = unstructured.NestedString(r.source.Object, "spec", "path")
+			}
+		}
+		if r.secret == "" || r.mount == "" || r.path == "" {
+			return nil, fmt.Errorf("%s: no VaultStaticSecret of namespace %s writes its key %q: only a key that comes from Vault is supported", r, r.namespace, r.secret)
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func rotateCloudKeys(ctx context.Context, env Env) error {
+	replicas, err := cloudReplicas(ctx, env)
+	if err != nil {
+		return err
+	}
+	if len(replicas) == 0 {
+		env.UI.Info("Nothing to do: no cloud replica on this cluster.")
+		return nil
+	}
+	_, c, stop, err := vaultAsRoot(ctx, env)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	for _, r := range replicas {
+		if err := rotateCloudKey(ctx, env, c, r); err != nil {
+			return fmt.Errorf("%s: %w", r, err)
+		}
+	}
+	return nil
+}
+
+func rotateCloudKey(ctx context.Context, env Env, c *vault.Client, r cloudReplica) error {
+	cron, err := env.Kube.BatchV1().CronJobs(r.namespace).Get(ctx, r.name, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("read the CronJob that copies to it: %w", err)
+	}
+	stored, err := c.KVRead(ctx, r.mount, r.path)
+	if err != nil {
+		return err
+	}
+	retry, err := tryStoredKey(env, r)
+	if err != nil {
+		return err
+	}
+	data := maps.Clone(stored.Data)
+	if !retry {
+		if data, err = askCloudKey(env, r, stored.Data); err != nil {
+			return err
+		}
+		step := env.UI.Step("Store the new key in Vault")
+		_, err = c.KVWriteCAS(ctx, r.mount, r.path, data, stored.Version)
+		if step.Done(err) != nil {
+			return err
+		}
+	}
+
+	step := env.UI.Step("Wait for the cluster to read it")
+	if step.Done(adopt(ctx, env, r, data, !retry)) != nil {
+		return fmt.Errorf("the new key is in Vault, but Secret %s/%s does not hold it: see kubectl describe vaultstaticsecret -n %s %s, then run ohmlab rotate cloud-key again",
+			r.namespace, r.secret, r.namespace, r.source.GetName())
+	}
+
+	step = env.UI.Step("Run a copy with it, which can take a while")
+	if err := step.Done(prove(ctx, env, cron)); err != nil {
+		return fmt.Errorf("the new key is stored, but no copy has worked with it: run ohmlab rotate cloud-key again, to try it once more or to type another: %w", err)
+	}
+	return annotate(ctx, env, r, map[string]any{unprovenKey: nil})
+}
+
+// tryStoredKey offers the key an earlier run stored and could not prove.
+func tryStoredKey(env Env, r cloudReplica) (bool, error) {
+	at, err := time.Parse(time.RFC3339, r.source.GetAnnotations()[unprovenKey])
+	if err != nil || env.Now().Sub(at) > offerUnproven {
+		return false, nil
+	}
+	return env.UI.Confirm(fmt.Sprintf("A new key was stored for %s at %s, and no copy has worked with it yet. Try it again, rather than type another?",
+		r, at.Local().Format("15:04 on 2 January")))
+}
+
+// askCloudKey has the operator replace the key at the provider, and returns
+// what the Vault path must hold.
+func askCloudKey(env Env, r cloudReplica, current map[string]any) (map[string]any, error) {
+	env.UI.Info("%s: delete the leaked key at the provider first, then make a new one for the same application.", r)
+	ok, err := env.UI.Confirm("Is the old key deleted, and the new one at hand?")
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errors.New("stopped, nothing was changed here")
+	}
+	access, err := env.UI.Secret("New access key")
+	if err != nil {
+		return nil, err
+	}
+	secret, err := env.UI.Secret("New secret key")
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case access == "" || secret == "":
+		return nil, errors.New("a key has two values, none of them empty")
+	case access == secret:
+		return nil, errors.New("the access key and the secret key are the same value")
+	case access == current["accessKey"] && secret == current["secretKey"]:
+		return nil, errors.New("this is the key in use, not a new one")
+	}
+	data := maps.Clone(current)
+	if data == nil {
+		data = map[string]any{}
+	}
+	data["accessKey"], data["secretKey"] = access, secret
+	return data, nil
+}
+
+func annotate(ctx context.Context, env Env, r cloudReplica, annotations map[string]any) error {
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": annotations}})
+	if err != nil {
+		return err
+	}
+	_, err = env.Dynamic.Resource(staticSecrets).Namespace(r.namespace).Patch(ctx, r.source.GetName(), types.MergePatchType, patch, metav1.PatchOptions{})
+	return err
+}
+
+// adopt has the Vault Secrets Operator read Vault now, and waits for the
+// Secret to hold the key.
+func adopt(ctx context.Context, env Env, r cloudReplica, data map[string]any, isNew bool) error {
+	marks := map[string]any{refreshKey: strconv.FormatInt(env.Now().Unix(), 10)}
+	if isNew {
+		marks[unprovenKey] = env.Now().UTC().Format(time.RFC3339)
+	}
+	if err := annotate(ctx, env, r, marks); err != nil {
+		return err
+	}
+	return wait.PollUntilContextTimeout(ctx, 2*time.Second, 2*time.Minute, true, func(ctx context.Context) (bool, error) {
+		s, err := env.Kube.CoreV1().Secrets(r.namespace).Get(ctx, r.secret, metav1.GetOptions{})
+		if err != nil {
+			return false, nil // the operator may be writing it
+		}
+		return string(s.Data["ACCESS_KEY"]) == data["accessKey"] && string(s.Data["SECRET_KEY"]) == data["secretKey"], nil
+	})
+}
+
+// prove runs the CronJob's copy once, as kubectl create job --from does. A
+// failed one is kept a day for its logs.
+func prove(ctx context.Context, env Env, cron *batchv1.CronJob) error {
+	jobs := env.Kube.BatchV1().Jobs(cron.Namespace)
+	controller, day := true, int32((24 * time.Hour).Seconds())
+	annotations := map[string]string{"cronjob.kubernetes.io/instantiate": "manual"}
+	maps.Copy(annotations, cron.Spec.JobTemplate.Annotations)
+	job := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace:   cron.Namespace,
+			Name:        fmt.Sprintf("%s-rotate-%d", cron.Name, env.Now().Unix()),
+			Labels:      cron.Spec.JobTemplate.Labels,
+			Annotations: annotations,
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: "batch/v1", Kind: "CronJob", Name: cron.Name, UID: cron.UID, Controller: &controller,
+			}},
+		},
+		Spec: *cron.Spec.JobTemplate.Spec.DeepCopy(),
+	}
+	job.Spec.TTLSecondsAfterFinished = &day
+	if _, err := jobs.Create(ctx, job, metav1.CreateOptions{}); err != nil {
+		return err
+	}
+	limit := time.Hour
+	if d := job.Spec.ActiveDeadlineSeconds; d != nil {
+		limit = time.Duration(*d)*time.Second + 5*time.Minute
+	}
+	logs := fmt.Sprintf("kubectl logs -n %s job/%s", job.Namespace, job.Name)
+	err := wait.PollUntilContextTimeout(ctx, 5*time.Second, limit, true, func(ctx context.Context) (bool, error) {
+		j, err := jobs.Get(ctx, job.Name, metav1.GetOptions{})
+		if err != nil {
+			return false, nil // an answer the API server did not give is no verdict
+		}
+		for _, cond := range j.Status.Conditions {
+			if cond.Status != corev1.ConditionTrue {
+				continue
+			}
+			switch cond.Type {
+			case batchv1.JobComplete:
+				return true, nil
+			case batchv1.JobFailed:
+				return false, fmt.Errorf("the copy failed (%s): %s", cond.Reason, logs)
+			}
+		}
+		return false, nil
+	})
+	if err != nil {
+		if wait.Interrupted(err) {
+			err = fmt.Errorf("the copy is still running: %s", logs)
+		}
+		return err
+	}
+	background := metav1.DeletePropagationBackground
+	if err := jobs.Delete(ctx, job.Name, metav1.DeleteOptions{PropagationPolicy: &background}); err != nil {
+		env.UI.Warn("Job %s/%s worked but could not be deleted, it goes in a day: %v", job.Namespace, job.Name, err)
+	}
+	return nil
+}

@@ -194,3 +194,18 @@ func TestSecretNeedsATerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretReturnsWhatWasTyped(t *testing.T) {
+	var out, errOut bytes.Buffer
+	typed := func() ([]byte, error) { return []byte(" hunter2 \r"), nil }
+	got, err := New(Options{Out: &out, Err: &errOut, Mode: Human, ReadPassword: typed}).Secret("New key")
+	if err != nil || got != "hunter2" {
+		t.Errorf("%q, %v", got, err)
+	}
+	if said := out.String() + errOut.String(); !strings.Contains(said, "New key") || strings.Contains(said, "hunter2") {
+		t.Errorf("said %q", said)
+	}
+	if _, err := New(Options{Out: &out, Err: &errOut, Mode: JSON, ReadPassword: typed}).Secret("New key"); err == nil {
+		t.Error("a program was asked for a secret")
+	}
+}
