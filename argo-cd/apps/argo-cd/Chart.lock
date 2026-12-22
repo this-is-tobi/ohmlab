@@ -1,9 +1,9 @@
 dependencies:
 - name: argo-cd
   repository: https://argoproj.github.io/argo-helm
-  version: 10.20.12
+  version: 10.20.13
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.2
-digest: sha256:c45eb9cb422e4e35939905263e1bd13e365653aa853b67923c0cc892bdc677e2
-generated: "2026-12-18T09:33:56.49382365Z"
+digest: sha256:56b0f47f11788d5a93013327c63f930fd331816c5da85916d961aa9dffacec5b
+generated: "2026-12-22T14:23:28.19939824Z"
