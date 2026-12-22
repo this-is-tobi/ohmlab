@@ -101,9 +101,10 @@ func TestAFreshClaimGetsItsBucketUserAndRecord(t *testing.T) {
 			t.Errorf("record %s = %q, want %q", field, e[field], v)
 		}
 	}
-	if got := testutil.ToFloat64(h.metrics.BucketQuota.WithLabelValues("backups", bucket1)); got != 64<<20 {
-		t.Errorf("ohmlab_storage_bucket_quota_bytes = %v", got)
-	}
+	// Metrics are recorded just after the status is written.
+	h.eventually("the quota to be exposed", func() bool {
+		return testutil.ToFloat64(h.metrics.BucketQuota.WithLabelValues("backups", bucket1)) == 64<<20
+	})
 	if st := h.get("ohmlab-app1-pg").Status; st.KVVersion != 1 || st.QuotaBytes != 64<<20 {
 		t.Errorf("status = %+v", st)
 	}
@@ -134,13 +135,17 @@ func TestObserveOnlyWritesNothingAndListsTheChanges(t *testing.T) {
 	}
 
 	storeActions := []string{"create-bucket", "set-versioning", "set-lifecycle", "set-quota", "put-policy", "create-user", "attach-policy", "detach-policy", "add-service-account", "remove-service-account"}
-	planned, total := map[string]int{}, 0
-	for _, a := range storeActions {
-		n := int(testutil.ToFloat64(h.metrics.PlannedChanges.WithLabelValues("storage", "S3Bucket", a)))
-		planned[a], total = n, total+n
+	plannedOf := func(action string) int {
+		return int(testutil.ToFloat64(h.metrics.PlannedChanges.WithLabelValues("storage", "S3Bucket", action)))
 	}
-	if total == 0 || planned["create-bucket"] != 1 || planned["add-service-account"] != 1 {
-		t.Fatalf("ohmlab_planned_changes = %v", planned)
+	// Metrics are recorded just after the status is written, one action at a time.
+	h.eventually("the planned changes to be exposed", func() bool {
+		return plannedOf("create-bucket") == 1 && plannedOf("add-service-account") == 1
+	})
+	h.stop()
+	planned := map[string]int{}
+	for _, a := range storeActions {
+		planned[a] = plannedOf(a)
 	}
 
 	h.restart()
@@ -447,6 +452,8 @@ func TestRotationSurvivesARestart(t *testing.T) {
 	h.update("a", func(o *v1alpha1.S3Bucket) { o.Spec.Rotate = &v1alpha1.S3RotateSpec{Token: "r1"} })
 	h.eventually("a second key", func() bool { return h.entry(record1, "pg")["accessKey"] != old && len(h.keys(bucket1)) == 2 })
 	rotated := h.entry(record1, "pg")["accessKey"]
+	// Sent after the keys are written: a controller stopped before that never sends it.
+	h.eventually("a Rotated event", func() bool { return strings.Contains(dumpEvents(t, h.ns), `"reason":"Rotated"`) })
 
 	h.restart(grace(2 * time.Second))
 	h.eventually("the old key to be retired", func() bool { _, ok := h.store.keyOf(old); return !ok })
@@ -468,10 +475,7 @@ func TestRotationSurvivesARestart(t *testing.T) {
 	if _, ok := meta["ohmlab.fr/retiring.pg"]; ok || meta["ohmlab.fr/rotation-token.pg"] != "r1" {
 		t.Errorf("markers = %v", meta)
 	}
-	ev := dumpEvents(t, h.ns)
-	if !strings.Contains(ev, `"reason":"Rotated"`) || !strings.Contains(ev, `"reason":"Retired"`) {
-		t.Error("want a Rotated and a Retired event")
-	}
+	h.eventually("a Retired event", func() bool { return strings.Contains(dumpEvents(t, h.ns), `"reason":"Retired"`) })
 }
 
 func TestARotationWhoseMarkersFailedToWriteKeepsTheOldKey(t *testing.T) {
