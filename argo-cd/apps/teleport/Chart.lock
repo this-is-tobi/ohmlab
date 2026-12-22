@@ -1,6 +1,6 @@
 dependencies:
 - name: teleport-cluster
   repository: https://charts.releases.teleport.dev
-  version: 19.0.3
-digest: sha256:238d2d687fb27f90367f1e7498da4f3eee353de0186f6b6fb285546cd7798c5f
-generated: "2026-12-09T00:03:15.600362022Z"
+  version: 19.1.0
+digest: sha256:67183e6e9aa92bfa88a0004e159a989a22547c0b4120c8b8961b2b92227a2fc6
+generated: "2026-12-22T01:57:08.986598792Z"
