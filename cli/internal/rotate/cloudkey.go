@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"strconv"
+	"strings"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -25,11 +26,14 @@ const (
 	// refreshKey makes the Vault Secrets Operator read Vault at once: it does
 	// so whenever an annotation of a VaultStaticSecret changes.
 	refreshKey = "ohmlab.fr/refresh"
-	// unprovenKey says when a key was stored that no copy has worked with yet.
+	// unprovenKey and replacedKey mark, on the VaultStaticSecret, the version of
+	// the Vault path that holds a new key: one no copy has worked with yet, then
+	// one a copy worked with. The first is set before Vault is written, so that
+	// a stop in between cannot make a new key look like the old one.
 	unprovenKey = "ohmlab.fr/unproven-key"
-	// offerUnproven is how long such a key may be tried again rather than
-	// replaced: an older one may be what leaked.
-	offerUnproven = 24 * time.Hour
+	replacedKey = "ohmlab.fr/replaced-key"
+	// markLasts is how long a mark is believed: an older key may be what leaked.
+	markLasts = 24 * time.Hour
 )
 
 var staticSecrets = schema.GroupVersionResource{Group: "secrets.hashicorp.com", Version: "v1beta1", Resource: "vaultstaticsecrets"}
@@ -131,24 +135,37 @@ func rotateCloudKey(ctx context.Context, env Env, c *vault.Client, r cloudReplic
 	if err != nil {
 		return err
 	}
-	retry, err := tryStoredKey(env, r)
-	if err != nil {
-		return err
+	if at, ok := r.marked(replacedKey, stored.Version, env.Now()); ok {
+		again, err := env.UI.Ask(fmt.Sprintf("The key of %s was already replaced at %s, and a copy worked with it. Replace it again?", r, at))
+		if err != nil || !again {
+			return err
+		}
 	}
-	data := maps.Clone(stored.Data)
+	at, isNew := r.marked(unprovenKey, stored.Version, env.Now())
+	retry := false
+	if isNew {
+		if retry, err = env.UI.Ask(fmt.Sprintf("A new key was stored for %s at %s, and no copy has worked with it yet. Try it again, rather than type another?", r, at)); err != nil {
+			return err
+		}
+	}
+	data, version := stored.Data, stored.Version
 	if !retry {
 		if data, err = askCloudKey(env, r, stored.Data); err != nil {
 			return err
 		}
-		step := env.UI.Step("Store the new key in Vault")
-		_, err = c.KVWriteCAS(ctx, r.mount, r.path, data, stored.Version)
-		if step.Done(err) != nil {
-			return err
+		switch {
+		case !sameKey(data, stored.Data):
+			version++
+			if err := env.UI.Step("Store the new key in Vault").Done(storeKey(ctx, env, c, r, data, stored.Version)); err != nil {
+				return err
+			}
+		case !isNew:
+			return errors.New("this is the key in use, not a new one")
 		}
 	}
 
 	step := env.UI.Step("Wait for the cluster to read it")
-	if step.Done(adopt(ctx, env, r, data, !retry)) != nil {
+	if step.Done(adopt(ctx, env, r, data)) != nil {
 		return fmt.Errorf("the new key is in Vault, but Secret %s/%s does not hold it: see kubectl describe vaultstaticsecret -n %s %s, then run ohmlab rotate cloud-key again",
 			r.namespace, r.secret, r.namespace, r.source.GetName())
 	}
@@ -157,24 +174,49 @@ func rotateCloudKey(ctx context.Context, env Env, c *vault.Client, r cloudReplic
 	if err := step.Done(prove(ctx, env, cron)); err != nil {
 		return fmt.Errorf("the new key is stored, but no copy has worked with it: run ohmlab rotate cloud-key again, to try it once more or to type another: %w", err)
 	}
-	return annotate(ctx, env, r, map[string]any{unprovenKey: nil})
+	return annotate(ctx, env, r, map[string]any{unprovenKey: nil, replacedKey: mark(version, env.Now())})
 }
 
-// tryStoredKey offers the key an earlier run stored and could not prove.
-func tryStoredKey(env Env, r cloudReplica) (bool, error) {
-	at, err := time.Parse(time.RFC3339, r.source.GetAnnotations()[unprovenKey])
-	if err != nil || env.Now().Sub(at) > offerUnproven {
-		return false, nil
+func mark(version int64, now time.Time) string {
+	return fmt.Sprintf("%d %s", version, now.UTC().Format(time.RFC3339))
+}
+
+// marked reports whether the replica bears that mark for this version of the
+// Vault path, and when it got it.
+func (r cloudReplica) marked(key string, version int64, now time.Time) (string, bool) {
+	marked, since, _ := strings.Cut(r.source.GetAnnotations()[key], " ")
+	at, err := time.Parse(time.RFC3339, since)
+	if err != nil || marked != strconv.FormatInt(version, 10) || now.Sub(at) > markLasts {
+		return "", false
 	}
-	return env.UI.Confirm(fmt.Sprintf("A new key was stored for %s at %s, and no copy has worked with it yet. Try it again, rather than type another?",
-		r, at.Local().Format("15:04 on 2 January")))
+	return at.Local().Format("15:04 on 2 January"), true
+}
+
+func sameKey(a, b map[string]any) bool {
+	return a["accessKey"] == b["accessKey"] && a["secretKey"] == b["secretKey"]
+}
+
+// storeKey marks the version it is about to write, then writes it.
+func storeKey(ctx context.Context, env Env, c *vault.Client, r cloudReplica, data map[string]any, version int64) error {
+	if err := annotate(ctx, env, r, map[string]any{unprovenKey: mark(version+1, env.Now())}); err != nil {
+		return err
+	}
+	_, err := c.KVWriteCAS(ctx, r.mount, r.path, data, version)
+	if err == nil {
+		return nil
+	}
+	// The write may have landed though its answer did not.
+	if now, readErr := c.KVRead(ctx, r.mount, r.path); readErr == nil && now.Version == version+1 && sameKey(now.Data, data) {
+		return nil
+	}
+	return err
 }
 
 // askCloudKey has the operator replace the key at the provider, and returns
 // what the Vault path must hold.
 func askCloudKey(env Env, r cloudReplica, current map[string]any) (map[string]any, error) {
 	env.UI.Info("%s: delete the leaked key at the provider first, then make a new one for the same application.", r)
-	ok, err := env.UI.Confirm("Is the old key deleted, and the new one at hand?")
+	ok, err := env.UI.Ask("Is the old key deleted, and the new one at hand?")
 	if err != nil {
 		return nil, err
 	}
@@ -194,8 +236,6 @@ func askCloudKey(env Env, r cloudReplica, current map[string]any) (map[string]an
 		return nil, errors.New("a key has two values, none of them empty")
 	case access == secret:
 		return nil, errors.New("the access key and the secret key are the same value")
-	case access == current["accessKey"] && secret == current["secretKey"]:
-		return nil, errors.New("this is the key in use, not a new one")
 	}
 	data := maps.Clone(current)
 	if data == nil {
@@ -216,12 +256,8 @@ func annotate(ctx context.Context, env Env, r cloudReplica, annotations map[stri
 
 // adopt has the Vault Secrets Operator read Vault now, and waits for the
 // Secret to hold the key.
-func adopt(ctx context.Context, env Env, r cloudReplica, data map[string]any, isNew bool) error {
-	marks := map[string]any{refreshKey: strconv.FormatInt(env.Now().Unix(), 10)}
-	if isNew {
-		marks[unprovenKey] = env.Now().UTC().Format(time.RFC3339)
-	}
-	if err := annotate(ctx, env, r, marks); err != nil {
+func adopt(ctx context.Context, env Env, r cloudReplica, data map[string]any) error {
+	if err := annotate(ctx, env, r, map[string]any{refreshKey: strconv.FormatInt(env.Now().Unix(), 10)}); err != nil {
 		return err
 	}
 	return wait.PollUntilContextTimeout(ctx, 2*time.Second, 2*time.Minute, true, func(ctx context.Context) (bool, error) {

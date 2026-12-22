@@ -103,16 +103,29 @@ func (c *cluster) annotations(t *testing.T) map[string]string {
 	return o.GetAnnotations()
 }
 
+func (c *cluster) dynamic() *dynamicfake.FakeDynamicClient {
+	return c.env.Dynamic.(*dynamicfake.FakeDynamicClient)
+}
+
+// yes passes --yes, keeping what the operator would type.
+func (c *cluster) yes() { c.env.UI = ui.New(c.typing(true)) }
+
 // operator answers the questions with answers, then types secrets.
 func (c *cluster) operator(answers string, secrets ...string) {
-	c.env.UI = ui.New(ui.Options{Out: c.out, Err: c.out, In: strings.NewReader(answers), Mode: ui.Human, ReadPassword: func() ([]byte, error) {
+	c.answers, c.secrets = answers, secrets
+	c.env.UI = ui.New(c.typing(false))
+}
+
+func (c *cluster) typing(yes bool) ui.Options {
+	secrets := c.secrets
+	return ui.Options{Out: c.out, Err: c.out, In: strings.NewReader(c.answers), Mode: ui.Human, Yes: yes, ReadPassword: func() ([]byte, error) {
 		if len(secrets) == 0 {
 			return nil, io.ErrUnexpectedEOF
 		}
 		s := secrets[0]
 		secrets = secrets[1:]
 		return []byte(s), nil
-	}})
+	}}
 }
 
 func TestCloudKeyStoresRefreshesAndProves(t *testing.T) {
@@ -283,4 +296,126 @@ func TestCloudKeyDescribesEachReplica(t *testing.T) {
 		t.Errorf("%v, %v", steps, err)
 	}
 	c.unchanged(t)
+}
+
+// Whether the leaked key is gone at the provider is for a person to say.
+func TestYesDoesNotAnswerForThePerson(t *testing.T) {
+	c := withReplica(t, "AK-new")
+	c.operator("n\n", "AK-new", "SK-new")
+	c.yes()
+	if err := CloudKey().Run(t.Context(), c.env); err == nil {
+		t.Error("--yes said the leaked key was deleted")
+	}
+	c.unchanged(t)
+
+	c.operator("y\n", "AK-mistyped", "SK-new")
+	if err := CloudKey().Run(t.Context(), c.env); err == nil {
+		t.Fatal("no error")
+	}
+	c.env.Now = func() time.Time { return noon.Add(time.Minute) }
+	c.operator("n\ny\n", "AK-new", "SK-new")
+	c.yes()
+	if err := CloudKey().Run(t.Context(), c.env); err != nil {
+		t.Fatalf("--yes kept trying the mistyped key: %v", err)
+	}
+}
+
+// The key reached Vault, and the run stopped before anything could be said
+// about it: the same key must be taken by the next one.
+func TestAKeyVaultAlreadyHoldsCanBeFinished(t *testing.T) {
+	for name, stop := range map[string]func(c *cluster) (heal func()){
+		"the cluster is not told": func(c *cluster) func() {
+			n, broken := 0, true
+			c.dynamic().PrependReactor("patch", "vaultstaticsecrets", func(k8stesting.Action) (bool, runtime.Object, error) {
+				if n++; broken && n > 1 {
+					return true, nil, errors.New("the API server is away")
+				}
+				return false, nil, nil
+			})
+			return func() { broken = false }
+		},
+	} {
+		for how, again := range map[string]func(c *cluster){
+			"typed again":     func(c *cluster) { c.operator("n\ny\n", "AK-new", "SK-new") },
+			"not typed again": func(c *cluster) { c.operator("y\n") },
+		} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				c := withReplica(t, "AK-new")
+				heal := stop(c)
+				c.operator("y\n", "AK-new", "SK-new")
+				if err := CloudKey().Run(t.Context(), c.env); err == nil || c.KV(kvPath)["accessKey"] != "AK-new" {
+					t.Fatalf("error %v: the test needs a run stopped after Vault was written", err)
+				}
+				heal()
+				again(c)
+				if err := CloudKey().Run(t.Context(), c.env); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+	}
+}
+
+func TestALostAnswerToTheWriteIsNotAFailure(t *testing.T) {
+	c := withReplica(t, "AK-new")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	c.OnAnswer = func(method, path string) {
+		if method == "POST" && strings.Contains(path, "/data/") {
+			c.OnAnswer = nil
+			cancel()
+		}
+	}
+	c.operator("y\n", "AK-new", "SK-new")
+	_ = CloudKey().Run(ctx, c.env)
+	c.operator("n\ny\n", "AK-new", "SK-new")
+	if err := CloudKey().Run(t.Context(), c.env); err != nil {
+		t.Errorf("the key made a minute ago is refused: %v", err)
+	}
+}
+
+// The mark is set before Vault is written. When that write fails, the stored
+// key is still the leaked one, and must not be offered as the new one.
+func TestTheLeakedKeyIsNeverOfferedAsTheNewOne(t *testing.T) {
+	c := withReplica(t, "AK-leaked") // the leaked key works, as leaked keys do
+	c.Fail(strings.Replace(kvPath, "secrets/", "secrets/data/", 1), 0)
+	c.OnCall = func(method, path string) {
+		if method == "POST" && strings.Contains(path, "/data/") {
+			c.Fail(path, 403)
+		}
+	}
+	c.operator("y\n", "AK-new", "SK-new")
+	if err := CloudKey().Run(t.Context(), c.env); err == nil {
+		t.Fatal("no error")
+	}
+	c.OnCall = nil
+	c.Fail(strings.Replace(kvPath, "secrets/", "secrets/data/", 1), 0)
+	c.operator("y\ny\n", "AK-leaked", "SK-leaked")
+	if err := CloudKey().Run(t.Context(), c.env); err == nil {
+		t.Error("the run succeeded with the leaked key")
+	}
+}
+
+// With two stores, the one that is done must not cost a second key because
+// the other failed.
+func TestAReplicaThatIsDoneIsNotAskedAgain(t *testing.T) {
+	c := withReplica(t, "AK-new")
+	c.operator("y\n", "AK-new", "SK-new")
+	if err := CloudKey().Run(t.Context(), c.env); err != nil {
+		t.Fatal(err)
+	}
+	copies := len(c.jobs)
+	c.operator("n\n")
+	if err := CloudKey().Run(t.Context(), c.env); err != nil {
+		t.Errorf("a key replaced a moment ago: %v", err)
+	}
+	if len(c.jobs) != copies {
+		t.Error("another copy ran")
+	}
+	// The next leak, on the same day.
+	c.env.Now = func() time.Time { return noon.Add(time.Hour) }
+	c.operator("y\ny\n", "AK-newer", "SK-newer")
+	if err := CloudKey().Run(t.Context(), c.env); err == nil || c.KV(kvPath)["accessKey"] != "AK-newer" {
+		t.Errorf("error %v: a yes must replace it again (and this one fails its copy)", err)
+	}
 }

@@ -35,6 +35,9 @@ type Server struct {
 	// OnCall, when set, sees each request before it is answered. It runs with
 	// no lock held, so it may ask the server questions.
 	OnCall func(method, path string)
+	// OnAnswer, when set, runs once a request took effect and before its
+	// answer leaves: cancelling the caller there loses the answer.
+	OnAnswer func(method, path string)
 
 	o      Options
 	mu     sync.Mutex
@@ -137,6 +140,13 @@ func (s *Server) ValidToken(value string) bool {
 	return ok
 }
 
+// DropToken forgets a token, as when it expires.
+func (s *Server) DropToken(value string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.tokens, value)
+}
+
 // LiveShares are the unseal keys Vault takes now.
 func (s *Server) LiveShares() []string {
 	s.mu.Lock()
@@ -163,6 +173,13 @@ func (s *Server) GenerateRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.generate != nil
+}
+
+// BeginGenerateRoot starts an attempt nobody will finish.
+func (s *Server) BeginGenerateRoot() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.generate = &generation{nonce: random(8), otp: random(14)}
 }
 
 // KeyTerm counts the encryption keys: 1 at the start.
@@ -205,6 +222,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.OnCall != nil {
 		s.OnCall(r.Method, path)
 	}
+	s.serve(w, r, path)
+	if s.OnAnswer != nil {
+		s.OnAnswer(r.Method, path)
+	}
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request, path string) {
 	var in request
 	body, _ := io.ReadAll(r.Body)
 	if len(body) > 0 {

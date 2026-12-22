@@ -45,16 +45,50 @@ func vaultAsRoot(ctx context.Context, env Env) (*corev1.Secret, *vault.Client, f
 	}
 	c, stop, err := env.Vault(ctx, string(s.Data[rootKey]))
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, hintStaged(s, err)
 	}
 	if self, err := c.LookupSelf(ctx); err != nil || !self.Root() {
 		stop()
 		if err == nil || errors.Is(err, vault.ErrForbidden) {
 			err = errors.New("Vault does not take it as a root token")
 		}
-		return nil, nil, nil, fmt.Errorf("the %s stored in Secret %s/%s: %w", rootKey, vaultNamespace, unsealName, err)
+		return nil, nil, nil, hintStaged(s, fmt.Errorf("the %s stored in Secret %s/%s: %w", rootKey, vaultNamespace, unsealName, err))
 	}
 	return s, c, stop, nil
+}
+
+// hintStaged says how to get in when Vault cannot be asked while unseal keys
+// are staged: it may have switched to them, and bank-vaults would then try the
+// wrong ones for ever.
+func hintStaged(s *corev1.Secret, err error) error {
+	if len(shares(s, nextPrefix)) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w\nAn earlier run stopped halfway through the unseal keys, so if Vault is sealed, the keys that open it may be the staged ones. "+
+		"In each Vault pod, run vault operator unseal with three of the keys %s%s<n> of Secret %s/%s, then run ohmlab rotate --resume",
+		err, nextPrefix, unsealPrefix, vaultNamespace, unsealName)
+}
+
+// clearRootAttempt makes room for an attempt to make a root token. Vault takes
+// one at a time, and keeps the one of a run that was killed.
+func clearRootAttempt(ctx context.Context, env Env, c *vault.Client) error {
+	running, err := c.GenerateRootRunning(ctx)
+	if err != nil || !running {
+		return err
+	}
+	return cancelAttempt(ctx, env, "make a root token", c.CancelGenerateRoot)
+}
+
+func cancelAttempt(ctx context.Context, env Env, what string, cancel func(context.Context) error) error {
+	ok, err := env.UI.Confirm(fmt.Sprintf("An attempt to %s is already running on Vault: a run of this command that was killed, or somebody else. "+
+		"Cancelling it changes no key. Cancel it?", what))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%s: %w", what, vault.ErrAttemptRunning)
+	}
+	return cancel(ctx)
 }
 
 func rotateVaultRoot(ctx context.Context, env Env) error {
@@ -71,6 +105,9 @@ func rotateVaultRoot(ctx context.Context, env Env) error {
 	if err := revokeLeftover(ctx, env, c, s.Annotations[replacedAccessor]); err != nil {
 		return err
 	}
+	if err := clearRootAttempt(ctx, env, c); err != nil {
+		return err
+	}
 
 	step := env.UI.Step("Make a new root token")
 	token, accessor, err := newRoot(ctx, c, shares(s, ""))
@@ -79,19 +116,21 @@ func rotateVaultRoot(ctx context.Context, env Env) error {
 	}
 
 	step = env.UI.Step("Store it")
-	s.Data[rootKey] = []byte(token)
-	if s.Annotations == nil {
-		s.Annotations = map[string]string{}
-	}
-	s.Annotations[replacedAccessor] = self.Accessor
-	_, err = update(ctx, env, s)
+	_, err = update(ctx, env, s, func(s *corev1.Secret) {
+		s.Data[rootKey] = []byte(token)
+		if s.Annotations == nil {
+			s.Annotations = map[string]string{}
+		}
+		s.Annotations[replacedAccessor] = self.Accessor
+	})
+	// Whatever happened, what follows is short and must not be cut: revoking
+	// the token that is stored nowhere, or the one that leaked.
+	ctx, done := unstoppable(ctx, time.Minute)
+	defer done()
 	if step.Done(err) != nil {
 		if errors.Is(err, errUnknown) {
-			return fmt.Errorf("both root tokens still work, run it again: %w", err)
+			return fmt.Errorf("both the old root token and a new one work, run it again: %w", err)
 		}
-		// Nobody holds the new token now.
-		ctx, stop := afterwards(ctx)
-		defer stop()
 		c.UseToken(old)
 		return errors.Join(err, c.RevokeAccessor(ctx, accessor))
 	}
@@ -133,7 +172,7 @@ func newRoot(ctx context.Context, c *vault.Client, keys []string) (token, access
 		err = errors.New("the token Vault made is not a root token")
 	}
 	if err != nil {
-		ctx, stop := afterwards(ctx)
+		ctx, stop := unstoppable(ctx, 30*time.Second)
 		defer stop()
 		return "", "", errors.Join(err, c.RevokeSelf(ctx))
 	}
@@ -155,9 +194,4 @@ func revokeLeftover(ctx context.Context, env Env, c *vault.Client, accessor stri
 		}
 	}
 	return nil
-}
-
-// afterwards is for what must be undone even when the command is stopped.
-func afterwards(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 }

@@ -109,12 +109,12 @@ An exception that allows nothing any more, such as one whose port speaks TLS now
 | --- | --- | --- |
 | `cloud-key` | `cloud-key` | |
 | `vault-root` | `vault-root` | every value stored in Vault, which the token could read |
-| `unseal-keys` | `unseal-keys` | |
+| `unseal-keys` | `unseal-keys` | nothing, but the snapshots taken before still open with the old keys |
 | `bundle` | `cloud-key`, `vault-root`, `unseal-keys` | the k3s token, the replica's crypt passwords, every Kubernetes Secret and the cluster CA |
 | `k3s-token` | | the k3s token, the cluster CA |
 | `kubeconfig` | | the cluster CA, or the role bindings of a kubeconfig the `k3s/users` role made |
 
-- `cloud-key` is the key of each store's [cloud replica](10-object-storage.md#cloud-replica). You delete the leaked one at the provider, make another and type it, which needs a terminal. The command writes it to Vault, has the cluster read it, and runs a copy with it.
+- `cloud-key` is the key of each store's [cloud replica](10-object-storage.md#cloud-replica). You delete the leaked one at the provider, make another and type it, which needs a terminal whatever `--yes` says. The command writes it to Vault, has the cluster read it, and runs a copy with it. When that copy fails, run the item again: it offers to try the same key once more, or to type another.
 - `vault-root` makes a new root token, stores it, then revokes the old one and every token made with it. Other root tokens are listed and left alone.
 - `unseal-keys` makes new unseal keys, stores them, then rotates the key Vault encrypts new data with.
 
@@ -122,7 +122,15 @@ It works from the kubeconfig alone, through a port-forward to Vault, on a cluste
 
 What it replaces is in the [break-glass bundle](10-object-storage.md#break-glass-bundle), so it writes a new one to `--bundle`, a new file only you can read: store it in the password manager, then delete the file. `--k3s-token-file` and `--no-k3s` are those of `ohmlab storage break-glass`.
 
-A run that stops says so, and `ohmlab rotate --resume` finishes it, with what is done left as it is. Until it has, restart no Vault pod if the run stopped at `unseal-keys`: Vault may already want the new keys while bank-vaults still reads the old ones. The names of the items, never their values, are recorded meanwhile in `ohmlab/rotate-<context>.json` in your user configuration folder.
+A run that fails, or that you stop, ends or undoes the step it is in, and `ohmlab rotate --resume` does the rest. The names of the items, never their values, are recorded meanwhile in `ohmlab/rotate-<context>.json` in your user configuration folder. When a killed run left an attempt open on Vault, the next one offers to cancel it.
+
+If a run dies while it replaces the unseal keys, Vault may already want the new ones while bank-vaults still reads the old ones. Restart no Vault pod then, and run `ohmlab rotate --resume`: it asks Vault which keys it takes, and settles that before anything else. If Vault is sealed by then, the new keys are in the Secret, as `next-vault-unseal-<n>`. Unseal each Vault pod with three of them, then resume:
+
+```sh
+# Print one staged key (n from 0), then type it at the prompt of the second command
+kubectl -n vault-operator-system get secret vault-unseal-keys -o go-template='{{index .data "next-vault-unseal-0" | base64decode}}{{"\n"}}'
+kubectl -n vault-operator-system exec -it vault-0 -c vault -- vault operator unseal
+```
 
 ### The workspace file
 

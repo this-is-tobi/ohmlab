@@ -31,6 +31,9 @@ type cluster struct {
 	kube *fake.Clientset
 	out  *bytes.Buffer
 	jobs []*batchv1.Job
+
+	answers string // what the operator types
+	secrets []string
 }
 
 func newCluster(t *testing.T) *cluster {
@@ -40,7 +43,23 @@ func newCluster(t *testing.T) *cluster {
 	for i, k := range s.UnsealKeys {
 		data["vault-unseal-"+strconv.Itoa(i)] = []byte(k)
 	}
-	kube := fake.NewClientset(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: vaultNamespace, Name: unsealName}, Data: data})
+	kube := fake.NewClientset(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: vaultNamespace, Name: unsealName, ResourceVersion: "1"}, Data: data})
+	// The fake takes any write; an API server refuses one made from an older read.
+	kube.PrependReactor("update", "secrets", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		u := a.(k8stesting.UpdateAction)
+		s := u.GetObject().(*corev1.Secret).DeepCopy()
+		o, err := kube.Tracker().Get(u.GetResource(), s.Namespace, s.Name)
+		if err != nil {
+			return true, nil, err
+		}
+		now := o.(*corev1.Secret).ResourceVersion
+		if s.ResourceVersion != now {
+			return true, nil, conflict
+		}
+		n, _ := strconv.Atoi(now)
+		s.ResourceVersion = strconv.Itoa(n + 1)
+		return true, s, kube.Tracker().Update(u.GetResource(), s, s.Namespace)
+	})
 	env, out := screen()
 	env.Kube = kube
 	env.Vault = func(_ context.Context, token string) (*vault.Client, func(), error) {
@@ -52,6 +71,20 @@ func newCluster(t *testing.T) *cluster {
 		return c, func() {}, nil
 	}
 	return &cluster{Server: s, env: env, kube: kube, out: out}
+}
+
+// someoneWrites sets a key of the Secret, as another writer would.
+func (c *cluster) someoneWrites(t *testing.T, key, value string) {
+	t.Helper()
+	secrets := c.kube.CoreV1().Secrets(vaultNamespace)
+	s, err := secrets.Get(context.Background(), unsealName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Data[key] = []byte(value)
+	if _, err := secrets.Update(context.Background(), s, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (c *cluster) secret(t *testing.T) map[string]string {

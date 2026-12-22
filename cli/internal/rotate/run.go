@@ -63,6 +63,10 @@ func Run(ctx context.Context, env Env, items []Item, j *Journal, path string) er
 		if slices.Contains(j.Done, it.Name) {
 			continue
 		}
+		// An item ends what it began: stopping is between two of them.
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("stopped before %s: %w", it.Name, err)
+		}
 		env.UI.Info("%s: %s", it.Name, it.Summary)
 		if err := it.Run(ctx, env); err != nil {
 			return fmt.Errorf("%s: %w", it.Name, err)
