@@ -2,12 +2,15 @@ package vault
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -48,6 +51,11 @@ type ClientConfig struct {
 	CACertPath    string
 	SkipTLSVerify bool
 	Timeout       time.Duration
+	// CAPEM is the CA to trust, as CACertPath is from a file.
+	CAPEM []byte
+	// Dial, when set, opens every connection, whatever Address names: a
+	// port-forward, whose certificate is still checked against that name.
+	Dial func(ctx context.Context) (net.Conn, error)
 }
 
 // NewClient creates a Vault client with the given TLS configuration.
@@ -68,19 +76,27 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		tlsCfg.RootCAs = pool
 	}
 
+	if len(cfg.CAPEM) > 0 && !cfg.SkipTLSVerify {
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(cfg.CAPEM) {
+			return nil, errors.New("no certificate in the CA given")
+		}
+		tlsCfg.RootCAs = pool
+	}
+
 	timeout := cfg.Timeout
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
 
+	transport := &http.Transport{TLSClientConfig: tlsCfg}
+	if dial := cfg.Dial; dial != nil {
+		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }
+	}
+
 	return &Client{
-		addr: strings.TrimRight(cfg.Address, "/"),
-		client: &http.Client{
-			Timeout: timeout,
-			Transport: &http.Transport{
-				TLSClientConfig: tlsCfg,
-			},
-		},
+		addr:   strings.TrimRight(cfg.Address, "/"),
+		client: &http.Client{Timeout: timeout, Transport: transport},
 	}, nil
 }
 
