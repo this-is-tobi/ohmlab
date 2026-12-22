@@ -62,6 +62,10 @@ ohmlab provision upgrade-os
 # the k3s token), for a password manager; --output writes a new 0600 file.
 ohmlab storage break-glass --context <context> --k3s-token-file ansible/inventory/group_vars/.k3sToken
 
+# Replace the secrets that open the platform, after a leak: name them, or say
+# what leaked. --dry-run prints the plan, and changes nothing.
+ohmlab rotate --exposed bundle --bundle <new file> --k3s-token-file ansible/inventory/group_vars/.k3sToken
+
 # Optional Sops helpers: decrypt every *.enc.yaml under argo-cd/ to
 # *.dec.yaml, or encrypt them back, never truncating a good file.
 ohmlab sops decrypt
@@ -96,6 +100,29 @@ An exception that allows nothing any more, such as one whose port speaks TLS now
 `ohmlab storage break-glass` prints the break-glass bundle of a cluster ([10-object-storage.md](10-object-storage.md#break-glass-bundle)) as YAML, to stdout or, with `--output`, to a new file only you can read. It reads `vault-operator-system/vault-unseal-keys` and every ConfigMap labelled `ohmlab.fr/replica=true` with the two Secrets it names, through the kubeconfig as kubectl does (`--kubeconfig`, `--context`). The k3s token comes from `--k3s-token-file`; a cluster that is not self-hosted k3s passes `--no-k3s`. A missing piece fails and names the object and key, never a value.
 
 `ohmlab sops decrypt` and `ohmlab sops encrypt`, for instances that commit Sops-encrypted manifests, convert every `*.enc.yaml` under the workspace's `argo-cd/` (`--dir` for another place) to `*.dec.yaml`, and back. sops writes to a hidden temporary file that replaces the target only once it succeeded, so a missing key never truncates a good file, and an empty `*.dec.yaml` is never encrypted. `.gitignore` must cover `*.dec.yaml`: a decrypted file that git does not ignore gets a warning.
+
+### Replacing secrets after a leak
+
+`ohmlab rotate` replaces the secrets that open the platform. Name the items, or say what leaked with `--exposed`, which works out what to replace and ends by listing what is still exposed, with a non-zero exit until that list is empty:
+
+| `--exposed` | Replaces | Left to do by hand |
+| --- | --- | --- |
+| `cloud-key` | `cloud-key` | |
+| `vault-root` | `vault-root` | every value stored in Vault, which the token could read |
+| `unseal-keys` | `unseal-keys` | |
+| `bundle` | `cloud-key`, `vault-root`, `unseal-keys` | the k3s token, the replica's crypt passwords, every Kubernetes Secret and the cluster CA |
+| `k3s-token` | | the k3s token, the cluster CA |
+| `kubeconfig` | | the cluster CA, or the role bindings of a kubeconfig the `k3s/users` role made |
+
+- `cloud-key` is the key of each store's [cloud replica](10-object-storage.md#cloud-replica). You delete the leaked one at the provider, make another and type it, which needs a terminal. The command writes it to Vault, has the cluster read it, and runs a copy with it.
+- `vault-root` makes a new root token, stores it, then revokes the old one and every token made with it. Other root tokens are listed and left alone.
+- `unseal-keys` makes new unseal keys, stores them, then rotates the key Vault encrypts new data with.
+
+It works from the kubeconfig alone, through a port-forward to Vault, on a cluster whose Vault bank-vaults unseals from the Secret `vault-operator-system/vault-unseal-keys`. It checks everything before it changes anything, prints no value, and asks for the word `rotate` (`--yes` gives it). `--dry-run` stops at the plan.
+
+What it replaces is in the [break-glass bundle](10-object-storage.md#break-glass-bundle), so it writes a new one to `--bundle`, a new file only you can read: store it in the password manager, then delete the file. `--k3s-token-file` and `--no-k3s` are those of `ohmlab storage break-glass`.
+
+A run that stops says so, and `ohmlab rotate --resume` finishes it, with what is done left as it is. Until it has, restart no Vault pod if the run stopped at `unseal-keys`: Vault may already want the new keys while bank-vaults still reads the old ones. The names of the items, never their values, are recorded meanwhile in `ohmlab/rotate-<context>.json` in your user configuration folder.
 
 ### The workspace file
 
