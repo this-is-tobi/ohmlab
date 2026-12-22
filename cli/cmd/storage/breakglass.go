@@ -71,16 +71,8 @@ func breakGlass(ctx context.Context, cs kubernetes.Interface, cluster string, o 
 	if output == "" {
 		return breakglass.Write(b, stdout)
 	}
-	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
+	if err := breakglass.WriteFile(b, output); err != nil {
 		return fmt.Errorf("--output: %w", err)
-	}
-	if err := breakglass.Write(b, f); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
 	}
 	fmt.Fprintf(stderr, "wrote %s: keep it offline, then delete it\n", output)
 	return nil

@@ -53,8 +53,8 @@ func Plan(ctx context.Context, env Env, items []Item) error {
 }
 
 // Run replaces the items j does not list as done, in order, and stops at the
-// first failure. The journal at path follows the run, and goes when every item
-// is done.
+// first failure. The journal at path follows the run, and goes when nothing it
+// was asked for is left.
 func Run(ctx context.Context, env Env, items []Item, j *Journal, path string) error {
 	if err := j.Save(path); err != nil {
 		return err
@@ -71,6 +71,9 @@ func Run(ctx context.Context, env Env, items []Item, j *Journal, path string) er
 		if err := j.Save(path); err != nil {
 			return err
 		}
+	}
+	if len(j.Left()) > 0 {
+		return nil
 	}
 	return os.Remove(path)
 }

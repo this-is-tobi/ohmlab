@@ -153,3 +153,25 @@ func TestADamagedJournalIsAnError(t *testing.T) {
 		t.Errorf("error %v, want one naming the file", err)
 	}
 }
+
+// One item asked for on its own does not make the rest of a stopped run done.
+func TestARunOfOneItemKeepsWhatAnEarlierRunLeft(t *testing.T) {
+	var r recorder
+	env, _ := screen()
+	path := filepath.Join(t.TempDir(), "rotate.json")
+	j := &Journal{Requested: []string{"a", "b", "c"}, Done: []string{"a"}, Exposed: []string{"bundle"}}
+	j.Add([]string{"a", "b"}, "")
+	if want := []string{"a", "b", "c"}; !slices.Equal(j.Left(), want) {
+		t.Fatalf("left %v, want %v: an item asked for again is not done", j.Left(), want)
+	}
+	if err := Run(t.Context(), env, []Item{r.item("a", nil), r.item("b", nil)}, j, path); err != nil {
+		t.Fatal(err)
+	}
+	left, err := LoadJournal(path)
+	if err != nil || left == nil {
+		t.Fatalf("the journal is gone: %v", err)
+	}
+	if !slices.Equal(left.Left(), []string{"c"}) || !slices.Equal(left.Exposed, []string{"bundle"}) {
+		t.Errorf("journal %+v", left)
+	}
+}

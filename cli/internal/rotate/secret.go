@@ -13,13 +13,15 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/this-is-tobi/ohmlab/cli/internal/breakglass"
 )
 
 // bank-vaults keeps Vault's root token and unseal keys in this Secret, and
 // reads it whenever it needs them.
 const (
-	vaultNamespace = "vault-operator-system"
-	unsealName     = "vault-unseal-keys"
+	vaultNamespace = breakglass.VaultNamespace
+	unsealName     = breakglass.VaultSecret
 	rootKey        = "vault-root"
 	unsealPrefix   = "vault-unseal-"
 )
