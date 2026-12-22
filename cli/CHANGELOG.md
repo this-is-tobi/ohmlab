@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.12.0](https://github.com/this-is-tobi/ohmlab/compare/v0.11.9...v0.12.0) (2026-12-22)
+
+
+### Features
+
+* **cli:** add the vault calls that replace its keys ([c10d00a](https://github.com/this-is-tobi/ohmlab/commit/c10d00ae70c9ae8d8002d0f6af4d14b3da0a4975))
+* **cli:** carry a replica's previous copy and check the k3s token in the bundle ([9d157b4](https://github.com/this-is-tobi/ohmlab/commit/9d157b4b57498878d3ceeeec56e7031ebacccdee))
+* **cli:** ohmlab rotate ([80579c2](https://github.com/this-is-tobi/ohmlab/commit/80579c2b365a40ed33d4c80852320bcb1668fcc7))
+* **cli:** reach vault through the cluster ([2d9b028](https://github.com/this-is-tobi/ohmlab/commit/2d9b0284ef829e09dc31b1e3d4de9fdd895113cb))
+* **cli:** replace a cloud replica's passwords ([4ef0b8f](https://github.com/this-is-tobi/ohmlab/commit/4ef0b8f939c70f8b4b61ba4baaf6edea12874e4a))
+* **cli:** replace the k3s token on every node ([152d2b9](https://github.com/this-is-tobi/ohmlab/commit/152d2b985ad2145b31e6c98d4bb11cf361bd0147))
+* **cli:** replace the replica's cloud key ([a9947f1](https://github.com/this-is-tobi/ohmlab/commit/a9947f1046c9cb921092a5748e52a03b7bb2c3ad))
+* **cli:** rotate vault's root token ([bd1c88c](https://github.com/this-is-tobi/ohmlab/commit/bd1c88cdfcceb63cdd187b22183231f052594da5))
+* **cli:** rotate vault's unseal and encryption keys ([172c7b6](https://github.com/this-is-tobi/ohmlab/commit/172c7b6e3be1f8298ac9f6976e7ff98e398adbad))
+* **cli:** run rotations one item at a time, resumable ([e88ed07](https://github.com/this-is-tobi/ohmlab/commit/e88ed07edc03b3b60afe4f8d5aca2789f508e8a1))
+
+
+### Bug Fixes
+
+* **cli:** finish or undo what a stopped rotation began ([f0686fc](https://github.com/this-is-tobi/ohmlab/commit/f0686fc41abdca00f365ab8c41ed9886fafb1223))
+* **deps:** update dependency hashicorp/vault to v2.2.3 ([22cf9a8](https://github.com/this-is-tobi/ohmlab/commit/22cf9a8fab513fc008ae8267059c98383dd0ed4d))
+
 ## [0.11.9](https://github.com/this-is-tobi/ohmlab/compare/v0.11.8...v0.11.9) (2026-12-19)
 
 
