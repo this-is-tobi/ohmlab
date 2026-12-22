@@ -106,7 +106,15 @@ vault:
       unauthenticated: true
       retention: 10m
       disableHostname: true
+  # Vault records every request and answer, secret values hashed, on the pod's
+  # output, where the log pipeline picks them up. stdout is the only device by
+  # choice: Vault stops answering when no device can write, and a file can fill
+  # up. Devices listed in `externalConfig.audit` are added beside it.
+  audit:
+    enabled: true
   externalConfig:
+    # More audit devices (bank-vaults' `audit` entries), beside `vault.audit`'s.
+    audit: []
     # Remote clusters whose instances read their secrets from this Vault, the
     # hub: other Kubernetes clusters, each running instances whose
     # instance.yaml sets `vault.hub` to this instance. Named "spoke" to keep
