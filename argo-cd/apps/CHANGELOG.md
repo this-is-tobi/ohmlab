@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.31.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.30.0...catalog-v0.31.0) (2026-12-22)
+
+
+### Features
+
+* **deps:** update docker.gitea.com/gitea docker tag to v28 ([e42a656](https://github.com/this-is-tobi/ohmlab/commit/e42a656af7849999b723aed65c6e41e6e79df61c))
+* **rustfs:** let the replica change its passwords and its prefix together ([7ec791e](https://github.com/this-is-tobi/ohmlab/commit/7ec791e06ef992ad0641c1e3e3dd7ef6ac371260))
+* **vault:** record requests in an audit log ([983aefb](https://github.com/this-is-tobi/ohmlab/commit/983aefb58179ed6706a410e76a1c1600ab7c0c73))
+
+
+### Bug Fixes
+
+* **deps:** update cnpg postgres images ([0ef87ae](https://github.com/this-is-tobi/ohmlab/commit/0ef87aeace2d05cf7bf36903ebbdc6efac462a23))
+* **deps:** update dependency hashicorp/vault to v2.2.3 ([22cf9a8](https://github.com/this-is-tobi/ohmlab/commit/22cf9a8fab513fc008ae8267059c98383dd0ed4d))
+* **deps:** update ghcr.io/bank-vaults/bank-vaults docker tag to v1.34.0 ([d4d6333](https://github.com/this-is-tobi/ohmlab/commit/d4d63330a8cd0b341344dcfda39621629c4b702f))
+* **deps:** update ghcr.io/this-is-tobi/mirror/outline docker tag to v1.14.0 ([7b39125](https://github.com/this-is-tobi/ohmlab/commit/7b3912526d468bb21db5a0115f9015b79520fb45))
+* **deps:** update ghcr.io/this-is-tobi/mirror/outline docker tag to v1.14.1 ([14dd25d](https://github.com/this-is-tobi/ohmlab/commit/14dd25d5b79f7b400e0f3fcff30cf333f7e4e9b7))
+* **deps:** update ghcr.io/this-is-tobi/ohmlab/controller docker tag to v0.12.0 ([58d1182](https://github.com/this-is-tobi/ohmlab/commit/58d118254fb5800b3f9aafe806004d2bf5379c92))
+* **deps:** update helm release argo-cd to v10.20.13 ([7d7f0e3](https://github.com/this-is-tobi/ohmlab/commit/7d7f0e347a63ab81d8bd11b2626628444e0689fc))
+* **deps:** update helm release argo-workflows to v2.0.23 ([b140cff](https://github.com/this-is-tobi/ohmlab/commit/b140cff225f69323bc3be314449c6547f83406c9))
+* **deps:** update helm release teleport-cluster to v19.1.0 ([9116600](https://github.com/this-is-tobi/ohmlab/commit/9116600f239b95b430df481be232dc437d302bd9))
+* **deps:** update helm release vaultwarden to v0.46.5 ([2830919](https://github.com/this-is-tobi/ohmlab/commit/2830919dbeb4352ac59ae9c70c661a3dfe7afd71))
+* **deps:** update keycloak docker tag to v0.24.4 ([3ad5315](https://github.com/this-is-tobi/ohmlab/commit/3ad53159a175d71da77161fbfaa656b7654387d3))
+* **deps:** update valkey docker tag to v0.27.1 ([686dcf4](https://github.com/this-is-tobi/ohmlab/commit/686dcf4162ebab657aab3a2ea3ab396a5c3be4cc))
+* **deps:** update vault-operator docker tag to v1.25.0 ([587de9b](https://github.com/this-is-tobi/ohmlab/commit/587de9bc4287b993935c6a95406daae0937c0819))
+* **gitea:** run 1.27.3 for its security fixes ([70c7686](https://github.com/this-is-tobi/ohmlab/commit/70c76862440dda6f06fd08d855010577d9fef057))
+* **vault:** keep the pods on different nodes ([dbd3d1f](https://github.com/this-is-tobi/ohmlab/commit/dbd3d1f193460b96259c0352ae5e6177703bcba5))
+* **vault:** match a renamed vault's pods in its disruption budget ([4eb4fa5](https://github.com/this-is-tobi/ohmlab/commit/4eb4fa53a5adcb6a4f8c0adf16be4d478509a33e))
+
 ## [0.30.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.29.0...catalog-v0.30.0) (2026-12-20)
 
 
