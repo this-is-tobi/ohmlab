@@ -6,6 +6,9 @@ package breakglass
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -45,6 +48,8 @@ type Options struct {
 	// cluster that is not self-hosted k3s. One of the two is required.
 	K3sTokenFile string
 	NoK3s        bool
+	// InUse fails for a token that was replaced; nil asks nobody.
+	InUse func(ctx context.Context, token string) error
 	// Now is the clock; time.Now by default.
 	Now func() time.Time
 }
@@ -69,6 +74,8 @@ type Vault struct {
 // K3s restores an etcd snapshot of this cluster.
 type K3s struct {
 	Token string `json:"token"`
+	// PreviousTokens restore the snapshots taken before a rotation.
+	PreviousTokens []PreviousToken `json:"previousTokens,omitempty"`
 }
 
 // Replica reads a store's cloud replica.
@@ -89,6 +96,17 @@ type Replica struct {
 	// Rclone sets the remotes replica (the cloud bucket) and crypt (its
 	// decrypted view) in a shell's environment.
 	Rclone string `json:"rclone"`
+	// Previous is the copy the passwords in use replace, while it is there:
+	// the only complete one until the new one is.
+	Previous *PreviousCopy `json:"previous,omitempty"`
+}
+
+// PreviousCopy reads a replica as it was before its passwords were replaced.
+type PreviousCopy struct {
+	Prefix         string `json:"prefix"`
+	CryptPassword  string `json:"cryptPassword"`
+	CryptPassword2 string `json:"cryptPassword2"`
+	Rclone         string `json:"rclone"`
 }
 
 // Collect reads the bundle of one cluster. A missing piece fails, naming the
@@ -116,6 +134,13 @@ func Collect(ctx context.Context, cs kubernetes.Interface, cluster string, o Opt
 		token := strings.TrimSpace(string(raw))
 		if token == "" {
 			return Bundle{}, fmt.Errorf("the k3s token: %s is empty", o.K3sTokenFile)
+		}
+		err = CheckToken(ctx, cs, token)
+		if err == nil && o.InUse != nil {
+			err = o.InUse(ctx, token)
+		}
+		if err != nil {
+			return Bundle{}, fmt.Errorf("the k3s token: %s: %w", o.K3sTokenFile, err)
 		}
 		b.K3s = &K3s{Token: token}
 	default:
@@ -155,15 +180,56 @@ func Write(b Bundle, w io.Writer) error {
 
 // WriteFile writes the bundle to path, a new file only its owner reads.
 func WriteFile(b Bundle, path string) error {
+	return newFile(path, func(w io.Writer) error { return Write(b, w) })
+}
+
+// newFile has write fill a file that must not exist, and removes it when that
+// fails: half a bundle looks like one.
+func newFile(path string, write func(io.Writer) error) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	if err := Write(b, f); err != nil {
-		_ = f.Close()
-		return err
+	if err := errors.Join(write(f), f.Close()); err != nil {
+		return errors.Join(err, os.Remove(path))
 	}
-	return f.Close()
+	return nil
+}
+
+// CheckToken fails when a k3s token names the CA of another cluster than this
+// one: its form is K10<SHA-256 of the CA>::<user>:<password>. A token without
+// a CA, or a cluster that does not publish its own, tells nothing.
+func CheckToken(ctx context.Context, cs kubernetes.Interface, token string) error {
+	hash, _, full := strings.Cut(strings.TrimPrefix(token, "K10"), "::")
+	if !full || !strings.HasPrefix(token, "K10") {
+		return nil
+	}
+	cm, err := cs.CoreV1().ConfigMaps("kube-system").Get(ctx, "kube-root-ca.crt", metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the cluster's CA: %w", err)
+	}
+	if !namesCA(hash, []byte(cm.Data["ca.crt"])) {
+		return errors.New("it belongs to another cluster than the kubeconfig's")
+	}
+	return nil
+}
+
+// namesCA reports whether hash is the one a token has for the CA in ca: k3s
+// hashes the file, or the root certificate when the file is a chain.
+func namesCA(hash string, ca []byte) bool {
+	candidates := [][]byte{ca}
+	for block, rest := pem.Decode(ca); block != nil; block, rest = pem.Decode(rest) {
+		candidates = append(candidates, block.Bytes)
+	}
+	for _, c := range candidates {
+		if sum := sha256.Sum256(c); hex.EncodeToString(sum[:]) == hash {
+			return true
+		}
+	}
+	return false
 }
 
 func secret(ctx context.Context, cs kubernetes.Interface, ns, name string) (*corev1.Secret, error) {
@@ -257,7 +323,24 @@ func replicaOf(ctx context.Context, cs kubernetes.Interface, cm *corev1.ConfigMa
 		}
 		*f.to = v
 	}
+	s, err := secret(ctx, cs, cm.Namespace, crypt)
+	if err != nil {
+		return Replica{}, err
+	}
+	if prefix := string(s.Data["PREFIX"]); prefix != "" {
+		r.Prefix = prefix
+	}
 	r.Rclone = rcloneSnippet(r)
+	if prefix := string(s.Data["PREVIOUS_PREFIX"]); prefix != "" {
+		before := r
+		before.Prefix = prefix
+		for key, to := range map[string]*string{"PREVIOUS_PASSWORD": &before.CryptPassword, "PREVIOUS_PASSWORD2": &before.CryptPassword2} {
+			if *to = string(s.Data[key]); *to == "" {
+				return Replica{}, fmt.Errorf("Secret %s/%s has PREVIOUS_PREFIX and no %s", cm.Namespace, crypt, key)
+			}
+		}
+		r.Previous = &PreviousCopy{Prefix: prefix, CryptPassword: before.CryptPassword, CryptPassword2: before.CryptPassword2, Rclone: rcloneSnippet(before)}
+	}
 	return r, nil
 }
 

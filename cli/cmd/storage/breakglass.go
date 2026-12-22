@@ -44,7 +44,8 @@ ConfigMaps labelled ohmlab.fr/replica=true with the two Secrets each names.`,
 		if err != nil {
 			return err
 		}
-		o := breakglass.Options{K3sTokenFile: breakGlassFlags.k3sTokenFile, NoK3s: breakGlassFlags.noK3s}
+		o := breakglass.Options{K3sTokenFile: breakGlassFlags.k3sTokenFile, NoK3s: breakGlassFlags.noK3s,
+			InUse: breakglass.TokenInUse(cfg, func(m string) { fmt.Fprintln(os.Stderr, "warning: "+m) })}
 		return breakGlass(cmd.Context(), cs, contextName, o, breakGlassFlags.output, os.Stdout, os.Stderr)
 	},
 }

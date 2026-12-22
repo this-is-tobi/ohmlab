@@ -30,6 +30,19 @@ type PreviousKeys struct {
 	UnsealKeys []string `json:"unsealKeys"`
 }
 
+// PreviousToken is a k3s token that is no longer in use.
+type PreviousToken struct {
+	Rotated   string `json:"rotated"`
+	KeepUntil string `json:"keepUntil"`
+	Token     string `json:"token"`
+}
+
+// ReplacedToken is token once replaced at that time. An etcd snapshot restores
+// only with the token of its day, and is kept as long as one of Vault.
+func ReplacedToken(token string, at time.Time) PreviousToken {
+	return PreviousToken{Rotated: at.UTC().Format(time.RFC3339), KeepUntil: at.UTC().Add(KeepUnsealKeys).Format(time.RFC3339), Token: token}
+}
+
 // PreviousPrefix is put before a key replaced at that time.
 func PreviousPrefix(rotated time.Time) string {
 	return "previous-" + rotated.UTC().Format(stamp) + "-"
