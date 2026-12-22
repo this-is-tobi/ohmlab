@@ -159,6 +159,16 @@ func settle(ctx context.Context, env Env, c *vault.Client, s *corev1.Secret) (*c
 	return s, false, err
 }
 
+// HalfDone reports whether a rotation of the unseal keys stopped with keys
+// staged.
+func HalfDone(ctx context.Context, env Env) (bool, error) {
+	s, err := unsealSecret(ctx, env)
+	if err != nil {
+		return false, err
+	}
+	return len(shares(s, nextPrefix)) > 0, nil
+}
+
 // promote puts the staged keys in use, keeps the ones they replace for the
 // backups made with them, and drops the sets no backup needs any more.
 func promote(ctx context.Context, env Env, s *corev1.Secret) (*corev1.Secret, error) {

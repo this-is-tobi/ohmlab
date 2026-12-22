@@ -9,9 +9,9 @@
 #   OHMLAB_TEST_VAULT_*     a Vault dev server, for the tests that check what
 #                           the in-memory KV only imitates (compare-and-set,
 #                           the controller's policy, parity with the CLI engine)
-#   OHMLAB_TEST_VAULT_EMPTY_ADDR
-#                           a second, empty Vault, which the test of the calls
-#                           that replace Vault's keys initialises itself
+#   OHMLAB_TEST_VAULT_EMPTY_ADDR, OHMLAB_TEST_VAULT_ROTATE_ADDR
+#                           two more, empty: the tests that replace Vault's own
+#                           keys initialise one each
 #
 # Vault comes from HashiCorp's release, verified against its published
 # checksums, at the version cli/Dockerfile pins for the toolbox image: one
@@ -48,14 +48,17 @@ for _ohmlab_i in $(seq 1 50); do
 done
 curl -fsS "$OHMLAB_TEST_VAULT_ADDR/v1/sys/health" >/dev/null 2>&1 || { _ohmlab_fail "the Vault dev server did not start: $(tail -3 "$_ohmlab_dir/vault.log")"; return 1; }
 
-# A dev server has one unseal key; this one is split in five, as bank-vaults does.
-printf 'storage "inmem" {}\nlistener "tcp" {\n  address = "127.0.0.1:18202"\n  tls_disable = true\n}\ndisable_mlock = true\n' >"$_ohmlab_dir/empty.hcl"
-"$_ohmlab_dir/vault" server -config="$_ohmlab_dir/empty.hcl" >"$_ohmlab_dir/empty.log" 2>&1 &
-export OHMLAB_TEST_VAULT_EMPTY_ADDR=http://127.0.0.1:18202
-for _ohmlab_i in $(seq 1 50); do
-  curl -fsS "$OHMLAB_TEST_VAULT_EMPTY_ADDR/v1/sys/seal-status" >/dev/null 2>&1 && break
-  sleep 0.2
-done
-curl -fsS "$OHMLAB_TEST_VAULT_EMPTY_ADDR/v1/sys/seal-status" >/dev/null 2>&1 || { _ohmlab_fail "the empty Vault did not start: $(tail -3 "$_ohmlab_dir/empty.log")"; return 1; }
+# A dev server has one unseal key; these are split in five, as bank-vaults does.
+_ohmlab_empty() {
+  printf 'storage "inmem" {}\nlistener "tcp" {\n  address = "127.0.0.1:%s"\n  tls_disable = true\n}\ndisable_mlock = true\n' "$1" >"$_ohmlab_dir/$1.hcl"
+  "$_ohmlab_dir/vault" server -config="$_ohmlab_dir/$1.hcl" >"$_ohmlab_dir/$1.log" 2>&1 &
+  for _ohmlab_i in $(seq 1 50); do
+    curl -fsS "http://127.0.0.1:$1/v1/sys/seal-status" >/dev/null 2>&1 && return 0
+    sleep 0.2
+  done
+  _ohmlab_fail "the empty Vault on port $1 did not start: $(tail -3 "$_ohmlab_dir/$1.log")"
+}
+_ohmlab_empty 18202 && _ohmlab_empty 18203 || return 1
+export OHMLAB_TEST_VAULT_EMPTY_ADDR=http://127.0.0.1:18202 OHMLAB_TEST_VAULT_ROTATE_ADDR=http://127.0.0.1:18203
 echo "cli-test-env: envtest at $KUBEBUILDER_ASSETS, Vault $_ohmlab_version dev server at $OHMLAB_TEST_VAULT_ADDR"
-unset -f _ohmlab_fail
+unset -f _ohmlab_fail _ohmlab_empty

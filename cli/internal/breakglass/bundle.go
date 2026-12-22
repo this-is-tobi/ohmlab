@@ -6,6 +6,7 @@ package breakglass
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -24,10 +25,21 @@ import (
 // ReplicaLabel marks the ConfigMap of a store's cloud replica (the rustfs chart).
 const ReplicaLabel = "ohmlab.fr/replica"
 
+// VaultNamespace and VaultSecret are where bank-vaults keeps Vault's unseal
+// keys and root token.
+const (
+	VaultNamespace = "vault-operator-system"
+	VaultSecret    = "vault-unseal-keys"
+)
+
+// ErrHalfDone is a rotation of the unseal keys that stopped halfway: nobody
+// knows yet which set Vault takes.
+var ErrHalfDone = errors.New("a rotation of the unseal keys did not finish: run ohmlab rotate --resume first")
+
 // Options says where the pieces are.
 type Options struct {
 	// VaultNamespace and VaultSecret hold the unseal keys and the root token
-	// bank-vaults keeps; vault-operator-system and vault-unseal-keys by default.
+	// bank-vaults keeps; the constants of those names by default.
 	VaultNamespace, VaultSecret string
 	// K3sTokenFile holds the k3s server token; NoK3s leaves it out, for a
 	// cluster that is not self-hosted k3s. One of the two is required.
@@ -83,10 +95,10 @@ type Replica struct {
 // object and the key, never a value.
 func Collect(ctx context.Context, cs kubernetes.Interface, cluster string, o Options) (Bundle, error) {
 	if o.VaultNamespace == "" {
-		o.VaultNamespace = "vault-operator-system"
+		o.VaultNamespace = VaultNamespace
 	}
 	if o.VaultSecret == "" {
-		o.VaultSecret = "vault-unseal-keys"
+		o.VaultSecret = VaultSecret
 	}
 	now := time.Now
 	if o.Now != nil {
@@ -141,6 +153,19 @@ func Write(b Bundle, w io.Writer) error {
 	return err
 }
 
+// WriteFile writes the bundle to path, a new file only its owner reads.
+func WriteFile(b Bundle, path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := Write(b, f); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
 func secret(ctx context.Context, cs kubernetes.Interface, ns, name string) (*corev1.Secret, error) {
 	s, err := cs.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -166,7 +191,7 @@ func vaultKeys(ctx context.Context, cs kubernetes.Interface, ns, name string) (V
 	last := -1
 	for k := range s.Data {
 		if strings.HasPrefix(k, NextPrefix+"vault-unseal-") {
-			return Vault{}, fmt.Errorf("Secret %s/%s holds unseal keys of a rotation that did not finish: run ohmlab rotate --resume first", ns, name)
+			return Vault{}, fmt.Errorf("Secret %s/%s: %w", ns, name, ErrHalfDone)
 		}
 		if n, err := strconv.Atoi(strings.TrimPrefix(k, "vault-unseal-")); err == nil && strings.HasPrefix(k, "vault-unseal-") && n > last {
 			last = n

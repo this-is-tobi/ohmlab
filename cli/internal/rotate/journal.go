@@ -8,15 +8,43 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
 // Journal is what a run was asked for and what it has done, so that a stopped
 // one can be resumed. It holds names, never values.
 type Journal struct {
-	Requested []string  `json:"requested"`
-	Done      []string  `json:"done,omitempty"`
-	Started   time.Time `json:"started"`
+	Requested []string `json:"requested"`
+	Done      []string `json:"done,omitempty"`
+	// Exposed is what leaked, when the run was asked for that way.
+	Exposed []string  `json:"exposed,omitempty"`
+	Started time.Time `json:"started"`
+}
+
+// Add asks for more items, and says what leaked if that is why. An item asked
+// for again is no longer done.
+func (j *Journal) Add(items []string, exposed string) {
+	for _, name := range items {
+		if !slices.Contains(j.Requested, name) {
+			j.Requested = append(j.Requested, name)
+		}
+	}
+	j.Done = slices.DeleteFunc(j.Done, func(name string) bool { return slices.Contains(items, name) })
+	if exposed != "" && !slices.Contains(j.Exposed, exposed) {
+		j.Exposed = append(j.Exposed, exposed)
+	}
+}
+
+// Left is what was asked for and is not done.
+func (j *Journal) Left() []string {
+	var out []string
+	for _, name := range j.Requested {
+		if !slices.Contains(j.Done, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // JournalPath is where the journal of a run on kubeContext lives.
