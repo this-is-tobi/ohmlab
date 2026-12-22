@@ -64,7 +64,7 @@ ohmlab storage break-glass --context <context> --k3s-token-file ansible/inventor
 
 # Replace the secrets that open the platform, after a leak: name them, or say
 # what leaked. --dry-run prints the plan, and changes nothing.
-ohmlab rotate --exposed bundle --bundle <new file> --k3s-token-file ansible/inventory/group_vars/.k3sToken
+ohmlab rotate --exposed bundle --bundle <new file>
 
 # Optional Sops helpers: decrypt every *.enc.yaml under argo-cd/ to
 # *.dec.yaml, or encrypt them back, never truncating a good file.
@@ -110,19 +110,21 @@ An exception that allows nothing any more, such as one whose port speaks TLS now
 | `cloud-key` | `cloud-key` | |
 | `vault-root` | `vault-root` | every value stored in Vault, which the token could read |
 | `unseal-keys` | `unseal-keys` | nothing, but the snapshots taken before still open with the old keys |
-| `bundle` | `cloud-key`, `vault-root`, `unseal-keys` | the k3s token, the replica's crypt passwords, every Kubernetes Secret and the cluster CA |
-| `k3s-token` | | the k3s token, the cluster CA |
+| `bundle` | `cloud-key`, `vault-root`, `unseal-keys`, `k3s-token`, `replica-passwords` | every Kubernetes Secret and the cluster CA, which the etcd snapshots on the replica hold |
+| `k3s-token` | `k3s-token` | the cluster CA: the token gives its key to whoever asks a server |
 | `kubeconfig` | | the cluster CA, or the role bindings of a kubeconfig the `k3s/users` role made |
 
 - `cloud-key` is the key of each store's [cloud replica](10-object-storage.md#cloud-replica). You delete the leaked one at the provider, make another and type it, which needs a terminal whatever `--yes` says. The command writes it to Vault, has the cluster read it, and runs a copy with it. When that copy fails, run the item again: it offers to try the same key once more, or to type another.
 - `vault-root` makes a new root token, stores it, then revokes the old one and every token made with it. Other root tokens are listed and left alone.
 - `unseal-keys` makes new unseal keys, stores them, then rotates the key Vault encrypts new data with.
+- `k3s-token` makes a new token for servers and agents to join the cluster with, gives it to every node, then restarts k3s on each, servers first, one node at a time. Pods keep running. Do it in the daytime: the API answers from the other servers meanwhile, and a cluster with a single server has none for a minute. It does nothing on a cluster that is not k3s.
+- `replica-passwords` makes new passwords for each store's cloud replica. They cannot read what is already there, so the command copies everything again under a prefix of its own, `<instance>-<date>`, then [deletes the old copy](10-object-storage.md#new-passwords). That takes as long as the first copy did, hours for a large store.
 
-It works from the kubeconfig alone, through a port-forward to Vault, on a cluster whose Vault bank-vaults unseals from the Secret `vault-operator-system/vault-unseal-keys`. It checks everything before it changes anything, prints no value, and asks for the word `rotate` (`--yes` gives it). `--dry-run` stops at the plan.
+It works from the kubeconfig, through a port-forward to Vault, on a cluster whose Vault bank-vaults unseals from the Secret `vault-operator-system/vault-unseal-keys`. Only `k3s-token` needs more, since no API replaces that token: it runs the product's playbook (tag `k3s-rotate-token`) as `ohmlab provision` does, with `ansible-playbook`, [the workspace's](#the-workspace-file) `product`, `inventory` and `vaultPasswordFile`, and SSH to every node of the inventory. Without them, name the other items: the command says how. It checks everything before it changes anything, prints no value, and asks for the word `rotate` (`--yes` gives it). `--dry-run` stops at the plan.
 
-What it replaces is in the [break-glass bundle](10-object-storage.md#break-glass-bundle), so it writes a new one to `--bundle`, a new file only you can read: store it in the password manager, then delete the file. `--k3s-token-file` and `--no-k3s` are those of `ohmlab storage break-glass`.
+What it replaces is in the [break-glass bundle](10-object-storage.md#break-glass-bundle), so it writes a new one to `--bundle`, a new file only you can read: store it in the password manager, then delete the file. The k3s token comes from `--k3s-token-file`, else from the inventory's `group_vars/.k3sToken`; a cluster that is not self-hosted k3s passes `--no-k3s`. The command asks a server whether it still takes that token, and stops when it does not: `ohmlab provision --tags k3s-masters` fetches the one in use. It cannot ask through a proxy, such as Teleport, and says so. Keep the old bundle for 60 days: older backups open with what it holds.
 
-A run that fails, or that you stop, ends or undoes the step it is in, and `ohmlab rotate --resume` does the rest. The names of the items, never their values, are recorded meanwhile in `ohmlab/rotate-<context>.json` in your user configuration folder. When a killed run left an attempt open on Vault, the next one offers to cancel it.
+A run that fails, or that you stop, ends or undoes the step it is in, and `ohmlab rotate --resume` does the rest. The names of the items, never their values, are recorded in `ohmlab/rotate-<context>-<cluster>.json` in your user configuration folder until a new bundle holds everything that changed: when only that failed, `--resume` writes it. When a killed run left an attempt open on Vault, the next one offers to cancel it.
 
 If a run dies while it replaces the unseal keys, Vault may already want the new ones while bank-vaults still reads the old ones. Restart no Vault pod then, and run `ohmlab rotate --resume`: it asks Vault which keys it takes, and settles that before anything else. If Vault is sealed by then, the new keys are in the Secret, as `next-vault-unseal-<n>`. Unseal each Vault pod with three of them, then resume:
 
@@ -131,6 +133,8 @@ If a run dies while it replaces the unseal keys, Vault may already want the new 
 kubectl -n vault-operator-system get secret vault-unseal-keys -o go-template='{{index .data "next-vault-unseal-0" | base64decode}}{{"\n"}}'
 kubectl -n vault-operator-system exec -it vault-0 -c vault -- vault operator unseal
 ```
+
+If the play of `k3s-token` stops, after a node that did not come back for example, repair that node and run `ohmlab rotate --resume`: it goes on from there with the same token. Do not restart k3s by hand in between. A server that starts with the replaced token stops there, and the play is what brings it back. The play refuses to start, and changes nothing, while a node cannot be reached, is not ready, or is in the cluster and not in the inventory. Take one that is dead for good out of both (`kubectl delete node <node>`). It takes a snapshot of etcd first, `before-token-rotation`, which opens with the old token, and deletes it at the end.
 
 ### The workspace file
 
@@ -142,7 +146,7 @@ Run from an instance repository, the workstation commands take their settings fr
 | `instances` | `--instances` | | `argo-cd/instances` |
 | `instance` | `--instance` | | the only folder there with an `instance.yaml` and no leading `_` |
 | `inventory` | `--inventory` | `ANSIBLE_INVENTORY` | `ansible/inventory` |
-| `vaultPasswordFile` | `--vault-password-file` | `ANSIBLE_VAULT_PASSWORD_FILE` | `ansible/.vault_password` when it exists (`ohmlab kubeconfig` and `ohmlab provision` need one) |
+| `vaultPasswordFile` | `--vault-password-file` | `ANSIBLE_VAULT_PASSWORD_FILE` | `ansible/.vault_password` when it exists (`ohmlab kubeconfig`, `ohmlab provision` and `ohmlab rotate k3s-token` need one) |
 | `contextName` | `--name` (`ohmlab kubeconfig`), `--context` (`ohmlab bootstrap`, `ohmlab argocd password`, `ohmlab provision`) | `KUBE_CONTEXT_NAME` | `ohmlab` |
 
 ```yaml

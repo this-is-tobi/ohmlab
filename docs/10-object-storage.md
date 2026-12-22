@@ -254,7 +254,7 @@ A bucket that holds less than half of the objects its replica holds fails the ru
            extraArgs: []            # more rclone flags, for example --size-only
    ```
 
-   From it, the instance-manager gives the storage target the store's replicator, `vault-operator` the VaultSeed that generates the two crypt passwords once (`…/<store app>/replica-crypt`), and the store's app the job. Its log lists, per bucket, what a live run would copy, which also proves the store's TLS, the cloud's TLS and the listing.
+   From it, the instance-manager gives the storage target the store's replicator, `vault-operator` the VaultSeed that generates the two crypt passwords once (`…/<store app>/replica-crypt`), and the store's app the job. That path also names the prefix the passwords belong to: empty for the first ones, which use `<instance>`. Its log lists, per bucket, what a live run would copy, which also proves the store's TLS, the cloud's TLS and the listing.
 3. **Live**: remove `dryRun`. The first run copies every replicated bucket; if it takes longer than the job's 50 minutes, the next runs carry on where it stopped. Then [make the break-glass bundle](#break-glass-bundle).
 
 The job's settings in the store's values: `replica.schedule`, `transfers`, `checkers`, `allowShrink`, `resources` and `egress` (TCP 443 to public addresses, rendered where the namespace denies egress). The job's ConfigMap, `<release>-replica`, holds its script and the settings a restore needs; it carries the label `ohmlab.fr/replica: "true"`.
@@ -262,6 +262,18 @@ The job's settings in the store's values: `replica.schedule`, `transfers`, `chec
 | Alert | Fires when | Look at |
 | --- | --- | --- |
 | `OhmlabReplicaStale` | the replica job has not succeeded in 7 hours (counted from its creation if it never did), for 15m; the job runs at most 6 hours apart | the logs of its last Job: a bucket missing from the store or that it refused to shrink, a missing Secret, the cloud's answer |
+
+### New passwords
+
+`ohmlab rotate replica-passwords` ([07-cheat-sheet.md](07-cheat-sheet.md#replacing-secrets-after-a-leak)) replaces a replica's crypt passwords. rclone cannot read a name encrypted with others, so new passwords come with a new prefix, `<instance>-<date>`, in one write to Vault, and the job copies everything again under it. The old copy stays until the new one is complete, then the command deletes it. It refuses while the new copy holds less than half of the old one's objects in any bucket, or when the replaced passwords do not open every object of the old copy.
+
+Before any of this, the job runs once with the passwords in use. If that fails, nothing changes: the store may have lost data that the replica still holds, and a copy under a new prefix would not notice. So look at the store before you set `replica.allowShrink`, which lets both that run and the deletion through.
+
+- The copy often needs more than the job's 50 minutes. The command then stops and says so, and the hourly job goes on. Run the command again once a job has completed: it deletes the old copy. `OhmlabReplicaStale` may fire until then.
+- The cloud bucket holds both copies for a while, and the old one for 30 more days as noncurrent versions, which the replaced passwords still open. The job's key cannot delete those. To end them sooner, delete the versions under the old prefix with the owner's access at the provider, and only once the new copy is complete: until then they are the only backup outside the cluster.
+- A bundle made in between holds both copies: the one in use, and the one it replaces under `previous`, with its own shell lines.
+- `replica.extraArgs` applies to the copies, not to the deletion, where a filter would leave objects behind.
+- From then on, use no older CLI than the one that did it, on any computer, and do not go back to an older catalog. Those that know no such prefix keep the first one: the CLI writes it in the bundle, and the job copies everything there again.
 
 ### Break-glass bundle
 
@@ -272,9 +284,11 @@ A rebuild needs a few secrets the cluster cannot keep for itself, since they are
 - Vault's unseal keys and root token: a Vault snapshot opens only with the unseal keys of the Vault that took it;
 - the k3s server token, on a self-hosted k3s cluster: an etcd snapshot restores only with it. k3s's `secrets-encryption` is off, so there is no encryption config to keep.
 
-`ohmlab storage break-glass` collects them into one YAML document, for a password manager ([07-cheat-sheet.md](07-cheat-sheet.md#ohmlab-cli)): `--output` writes a new file only you can read; delete it once stored. Each replica comes with the shell lines that set its rclone remotes, `replica` (the cloud bucket) and `crypt` (its decrypted view). Make the bundle again after a change of the crypt passwords, the cloud key or Vault's unseal keys. After a leak, [`ohmlab rotate`](07-cheat-sheet.md#replacing-secrets-after-a-leak) replaces what can be and writes the new bundle.
+`ohmlab storage break-glass` collects them into one YAML document, for a password manager ([07-cheat-sheet.md](07-cheat-sheet.md#ohmlab-cli)): `--output` writes a new file only you can read; delete it once stored. Each replica comes with the shell lines that set its rclone remotes, `replica` (the cloud bucket) and `crypt` (its decrypted view). Make the bundle again after a change of the crypt passwords, the cloud key, Vault's unseal keys or the k3s token. After a leak, [`ohmlab rotate`](07-cheat-sheet.md#replacing-secrets-after-a-leak) replaces what can be and writes the new bundle.
 
 A Vault snapshot taken before its unseal keys were replaced still needs the old ones. The bundle carries them under `previousUnsealKeys`, one set per rotation with the time it was `rotated` and a `keepUntil`, 60 days later: a snapshot lives 30 days in the store, then 30 more as an old version on the replica. To open one, use the oldest set rotated after the snapshot was taken, or `unsealKeys` when there is none. The cluster keeps those sets too, beside the keys in use, until the first rotation after they expire.
+
+An etcd snapshot needs the k3s token of its day in the same way. The bundle `ohmlab rotate` writes carries the token it replaced under `k3s.previousTokens`, with the same two dates. The cluster does not keep it, so a bundle made later lacks it: keep that one for the 60 days.
 
 ### Restore from the replica
 
@@ -291,7 +305,7 @@ Not drilled yet. On a new cluster, with the [break-glass bundle](#break-glass-bu
 
 3. Copy each bucket back: `rclone copy crypt:<bucket> store:<bucket> --ca-cert <store CA>`. The replica is versioned, so a bucket can also come back as it was at a time before a bad copy or a deletion, up to the cloud's 30 days of noncurrent versions: add `--s3-version-at <RFC 3339 time>`, which applies to the `replica` remote under `crypt`.
 4. Restore Vault, then each Postgres cluster, as in [Restoring](#restoring).
-5. Resume the job.
+5. Resume the job once its Secret, `<release>-replica-crypt`, holds the bundle's passwords and `prefix` again, which restoring Vault brings back. With the ones a new cluster generates, it would write a second copy that the bundle does not open. A Vault snapshot older than a [rotation](#new-passwords) brings back the replaced passwords and their prefix: compare with the bundle, and write its values to the Vault path (`…/<store app>/replica-crypt`) if they differ.
 
 ## Not there yet
 

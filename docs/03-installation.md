@@ -44,7 +44,7 @@ openssl rand -base64 32 > ./ansible/.vault_password
 vault_ansible_password: <ssh-password>
 vault_pihole_password: "" # auto-generated if empty
 vault_wireguard_password: "" # auto-generated if empty
-vault_k3s_token: "" # populated during cluster bootstrap
+vault_k3s_token: "" # leave empty: read from the first master, and kept in group_vars/.k3sToken
 vault_k3s_ca_data: "" # populated during cluster bootstrap
 ```
 
