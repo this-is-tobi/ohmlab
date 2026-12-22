@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,6 +30,7 @@ type cluster struct {
 	env  Env
 	kube *fake.Clientset
 	out  *bytes.Buffer
+	jobs []*batchv1.Job
 }
 
 func newCluster(t *testing.T) *cluster {

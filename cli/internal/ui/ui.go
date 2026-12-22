@@ -35,6 +35,9 @@ type Options struct {
 	// Yes answers every question with yes, without asking.
 	Yes bool
 	Now func() time.Time
+	// ReadPassword reads a line without showing it; from the terminal by
+	// default.
+	ReadPassword func() ([]byte, error)
 }
 
 // UI is the output of one command.
@@ -173,12 +176,15 @@ func (u *UI) ConfirmWord(question, word string) (bool, error) {
 // Secret asks for a value that is not shown as it is typed. Nothing answers it
 // but a person: with no terminal to type on it is an error, whatever Yes says.
 func (u *UI) Secret(question string) (string, error) {
-	in, ok := u.o.In.(*os.File)
-	if !ok || u.o.Mode != Human || !term.IsTerminal(int(in.Fd())) {
+	read := u.o.ReadPassword
+	if in, ok := u.o.In.(*os.File); read == nil && ok && term.IsTerminal(int(in.Fd())) {
+		read = func() ([]byte, error) { return term.ReadPassword(int(in.Fd())) }
+	}
+	if read == nil || u.o.Mode != Human {
 		return "", fmt.Errorf("%s: no terminal to type it on", question)
 	}
-	fmt.Fprintf(u.o.Err, "%s: ", question)
-	b, err := term.ReadPassword(int(in.Fd()))
+	fmt.Fprintf(u.o.Err, "%s (not shown): ", question)
+	b, err := read()
 	fmt.Fprintln(u.o.Err)
 	if err != nil {
 		return "", err
