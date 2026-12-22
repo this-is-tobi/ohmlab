@@ -2,6 +2,11 @@ package breakglass
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/pem"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -217,5 +222,130 @@ func TestAHalfDoneRotationRefusesABundle(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "staged-key") {
 		t.Errorf("the error carries a value: %q", err)
+	}
+}
+
+// New passwords come with a prefix of their own, from the same Secret: the
+// ConfigMap keeps the one the store began with.
+func TestTheBundleTakesThePrefixTheJobUses(t *testing.T) {
+	for _, tt := range []struct{ name, prefix, want string }{
+		{"replaced", "homelab-2", "homelab-2"}, {"never replaced", "", "homelab"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o := replica("ns", "s")
+			o[2].(*corev1.Secret).Data["PREFIX"] = []byte(tt.prefix)
+			b, err := Collect(t.Context(), fake.NewClientset(append(o, unsealSecret("vault-unseal-0"))...), "c", noK3s())
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := b.Replicas[0]
+			if r.Prefix != tt.want || !strings.Contains(r.Rclone, "RCLONE_CONFIG_CRYPT_REMOTE=replica:cloud-s/"+tt.want+"\n") {
+				t.Errorf("prefix %q, want %q, in the lines too:\n%s", r.Prefix, tt.want, r.Rclone)
+			}
+			if r.Previous != nil {
+				t.Errorf("no copy is being replaced: %+v", r.Previous)
+			}
+		})
+	}
+}
+
+// Until the copy under the new passwords is complete, the other one is the
+// backup.
+func TestAReplicaBetweenTwoPasswordsCarriesBoth(t *testing.T) {
+	objects := func() []runtime.Object {
+		o := append(replica("ns", "s"), unsealSecret("vault-unseal-0"))
+		for k, v := range map[string]string{"PREFIX": "homelab-2", "PREVIOUS_PREFIX": "homelab", "PREVIOUS_PASSWORD": "OLD1", "PREVIOUS_PASSWORD2": "OLD2"} {
+			o[2].(*corev1.Secret).Data[k] = []byte(v)
+		}
+		return o
+	}
+	b, err := Collect(t.Context(), fake.NewClientset(objects()...), "c", noK3s())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := b.Replicas[0].Previous
+	if p == nil || p.Prefix != "homelab" || p.CryptPassword != "OLD1" || p.CryptPassword2 != "OLD2" {
+		t.Fatalf("previous = %+v", p)
+	}
+	for _, s := range []string{"RCLONE_CONFIG_CRYPT_REMOTE=replica:cloud-s/homelab\n", "'OLD1'", "'OLD2'", "'AK-s'"} {
+		if !strings.Contains(p.Rclone, s) {
+			t.Errorf("the previous copy's lines lack %q:\n%s", s, p.Rclone)
+		}
+	}
+	if strings.Contains(p.Rclone, "P1-s") {
+		t.Error("the previous copy's lines carry the new password")
+	}
+
+	o := objects()
+	delete(o[2].(*corev1.Secret).Data, "PREVIOUS_PASSWORD2")
+	if _, err := Collect(t.Context(), fake.NewClientset(o...), "c", noK3s()); err == nil || !strings.Contains(err.Error(), "PREVIOUS_PASSWORD2") {
+		t.Errorf("a previous copy without a password must fail and name the key: %v", err)
+	}
+}
+
+// The token file is found through the workspace, the cluster through the
+// kubeconfig: nothing else ties the two together.
+func TestATokenOfAnotherClusterIsRefused(t *testing.T) {
+	hash := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	leaf, root := []byte("leaf-der"), []byte("root-der")
+	one := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: root})
+	chain := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf}), one...)
+	for _, tt := range []struct {
+		name, token string
+		ca          []byte
+		ok          bool
+	}{
+		{"its own", "K10" + hash(one) + "::server:hidden", one, true},
+		{"its own, of a chain", "K10" + hash(root) + "::server:hidden", chain, true},
+		{"another's", "K10" + hash([]byte("other")) + "::server:hidden", one, false},
+		{"without a hash", "hidden", one, true},
+		{"a cluster that publishes no CA", "K10" + hash(one) + "::server:hidden", nil, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o := []runtime.Object{unsealSecret("vault-unseal-0")}
+			if tt.ca != nil {
+				o = append(o, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "kube-root-ca.crt"}, Data: map[string]string{"ca.crt": string(tt.ca)}})
+			}
+			file := filepath.Join(t.TempDir(), ".k3sToken")
+			if err := os.WriteFile(file, []byte(tt.token), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Collect(t.Context(), fake.NewClientset(o...), "c", Options{K3sTokenFile: file})
+			switch {
+			case tt.ok && err != nil:
+				t.Errorf("refused: %v", err)
+			case !tt.ok && (err == nil || !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), "another cluster")):
+				t.Errorf("want an error naming the file: %v", err)
+			case err != nil && strings.Contains(err.Error(), "hidden"):
+				t.Error("the error carries the token")
+			}
+		})
+	}
+}
+
+func TestAFailedWriteLeavesNoFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bundle.yaml")
+	full := errors.New("no space left on device")
+	if err := newFile(path, func(w io.Writer) error { _, _ = w.Write([]byte("half")); return full }); !errors.Is(err, full) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Errorf("half a bundle is left: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFile(Bundle{}, path); err == nil {
+		t.Error("an existing file must be refused")
+	}
+	if b, _ := os.ReadFile(path); string(b) != "mine" {
+		t.Error("an existing file was changed")
+	}
+}
+
+func TestAReplacedTokenSaysHowLongItIsNeeded(t *testing.T) {
+	want := PreviousToken{Rotated: "2026-11-20T12:00:00Z", KeepUntil: "2027-01-19T12:00:00Z", Token: "old"}
+	if got := ReplacedToken("old", t0); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
