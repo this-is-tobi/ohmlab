@@ -26,6 +26,7 @@ STORE_CA_LINE=$(sed -n 2p "$work/scripts/store-ca.crt")
 # The run's secrets, looked for in every output.
 SRC_SECRET=$(openssl rand -hex 20) TGT_SECRET=$(openssl rand -hex 20)
 CRYPT1=$(openssl rand -hex 24) CRYPT2=$(openssl rand -hex 24)
+NEXT1=$(openssl rand -hex 24) NEXT2=$(openssl rand -hex 24)
 
 failures=0
 check() { # <label> <expected> <actual>
@@ -68,10 +69,11 @@ replicate() {
   cat "$work/out" >>"$work/all-out"
 }
 
-# decrypted <bucket>: the replica's names of a bucket, decrypted with the run's passwords.
+# decrypted <bucket> [<prefix> <password> <password2>]: the replica's names of
+# a bucket, decrypted with the run's passwords.
 decrypted() {
-  docker run --rm -v "$VOL:/data" -e "P1=$CRYPT1" -e "P2=$CRYPT2" -e "B=$1" --entrypoint sh "$IMAGE" -c '
-    export RCLONE_CONFIG_CRYPT_TYPE=crypt RCLONE_CONFIG_CRYPT_REMOTE=/data/target/replica/homelab
+  docker run --rm -v "$VOL:/data" -e "P1=${3:-$CRYPT1}" -e "P2=${4:-$CRYPT2}" -e "B=$1" -e "PFX=${2:-homelab}" --entrypoint sh "$IMAGE" -c '
+    export RCLONE_CONFIG_CRYPT_TYPE=crypt RCLONE_CONFIG_CRYPT_REMOTE=/data/target/replica/$PFX
     RCLONE_CONFIG_CRYPT_PASSWORD=$(printf %s "$P1" | rclone obscure -) RCLONE_CONFIG_CRYPT_PASSWORD2=$(printf %s "$P2" | rclone obscure -)
     export RCLONE_CONFIG_CRYPT_PASSWORD RCLONE_CONFIG_CRYPT_PASSWORD2
     rclone lsf -R --files-only "crypt:$B" 2>/dev/null | sort | tr "\n" " "'
@@ -150,8 +152,70 @@ replicate DRY_RUN=true
 check "a dry run exits 0" "0" "$rc"
 check "a dry run changes nothing" "" "$(as_root 'find /data/target/replica -mindepth 1 | head -1')"
 
+# New passwords come with a new prefix, then the previous copy goes.
+NEXT=(CRYPT_PREFIX=homelab-2 "CRYPT_PASSWORD=$NEXT1" "CRYPT_PASSWORD2=$NEXT2")
+PREVIOUS=(PREVIOUS_PREFIX=homelab "PREVIOUS_CRYPT_PASSWORD=$CRYPT1" "PREVIOUS_CRYPT_PASSWORD2=$CRYPT2")
+# objects <prefix>: how many objects the cloud bucket holds under it.
+objects() { as_root "find /data/target/replica/$1 -type f 2>/dev/null | wc -l | tr -d ' '"; }
+# purge [VAR=value...]: the run that deletes the previous copy.
+purge() { replicate "${NEXT[@]}" "${PREVIOUS[@]}" PURGE_PREVIOUS=true "$@"; }
+# kept <label> <in the log>: the last run failed, said why and deleted nothing.
+kept() {
+  check "$1" "nonzero 3 yes" \
+    "$([ "$rc" -ne 0 ] && echo nonzero || echo 0) $(objects homelab) $(grep -qF -- "$2" "$work/out" && echo yes || echo no)"
+}
+
+fresh
+replicate CRYPT_PREFIX=
+check "an empty prefix of the passwords leaves the store's" "0 a.txt dir/x.txt " "$rc $(decrypted b1)"
+purge
+kept "a previous copy with no new one is not deleted" "bucket b1 has 0 object(s) in the new copy and 2 in the previous one"
+kept "it says that the store may have lost data" "may have lost data"
+replicate "${NEXT[@]}" "${PREVIOUS[@]}"
+check "the passwords' own prefix is used, and the previous copy stays" "0 a.txt dir/x.txt |a.txt dir/x.txt " \
+  "$rc $(decrypted b1 homelab-2 "$NEXT1" "$NEXT2")|$(decrypted b1)"
+purge "PREVIOUS_CRYPT_PASSWORD=$NEXT1"
+kept "a previous copy its passwords do not open is not deleted" "do not open"
+purge PREVIOUS_PREFIX=homelab-2
+kept "the copy in use is never deleted" "homelab-2 is the copy in use"
+purge PREVIOUS_PREFIX=
+kept "nothing is deleted without a previous prefix" "PREVIOUS_PREFIX"
+purge PREVIOUS_CRYPT_PASSWORD=
+kept "nothing is deleted without the previous passwords" "PREVIOUS_CRYPT_PASSWORD"
+purge DRY_RUN=true
+kept "a dry run deletes nothing, and says so" "dry run"
+purge
+check "a complete new copy lets the previous one go" "0 0 a.txt dir/x.txt |wal/000001 " \
+  "$rc $(objects homelab) $(decrypted b1 homelab-2 "$NEXT1" "$NEXT2")|$(decrypted b2 homelab-2 "$NEXT1" "$NEXT2")"
+purge
+check "deleting it again is not an error" "0 3" "$rc $(objects homelab-2)"
+
+# A bucket whose claim went keeps its last copy: the only one there is.
+fresh
+replicate
+replicate "${NEXT[@]}" BUCKETS=b1
+purge BUCKETS=b1
+kept "a bucket only the previous copy holds is not lost" "bucket b2 has 0 object(s) in the new copy and 1 in the previous one"
+purge BUCKETS=b1 ALLOW_SHRINK=true
+check "allowShrink lets it go" "0 0" "$rc $(objects homelab)"
+
+# The names it deletes are encrypted: a filter on the store's matches none.
+fresh
+replicate
+replicate "${NEXT[@]}"
+purge "EXTRA_ARGS=--include *.txt --max-age 1s"
+check "a filter among the extra flags hides nothing from the deletion" "0 0 a.txt dir/x.txt " "$rc $(objects homelab) $(decrypted b1 homelab-2 "$NEXT1" "$NEXT2")"
+
+# A purge that says so has deleted everything.
+fresh
+replicate
+replicate "${NEXT[@]}"
+purge RCLONE_DRY_RUN=true
+check "a deletion that leaves objects fails" "1 3 yes" \
+  "$rc $(objects homelab) $(grep -q "3 object(s) of the previous copy are still there" "$work/out" && echo yes || echo no)"
+
 leaks=""
-for s in "$SRC_SECRET" "$TGT_SECRET" "$CRYPT1" "$CRYPT2"; do
+for s in "$SRC_SECRET" "$TGT_SECRET" "$CRYPT1" "$CRYPT2" "$NEXT1" "$NEXT2"; do
   grep -qF -- "$s" "$work/all-out" && leaks="$leaks x"
 done
 check "no secret reaches the output" "" "$leaks"

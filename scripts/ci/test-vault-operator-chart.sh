@@ -219,8 +219,8 @@ seeds='select(.kind == "VaultSeed") | .spec'
 render "$work/replica.yaml" --api-versions ohmlab.fr/v1alpha1/VaultSeed --set ohmlab.vault.seeds.enabled=true \
   --set-json 'ohmlab.controller.storage.stores=[{"name":"rustfs-backups","path":"ohmlab/platforms/production/core/rustfs-backups","replica":true}]'
 got=$(yq -o=json -I=0 "$seeds | select(.path == \"ohmlab/platforms/production/core/rustfs-backups/replica-crypt\") | .data" "$work/replica.yaml" | jq -cS .)
-[ "$got" = '{"password":"<random:48>","password2":"<random:48>"}' ] \
-  || fail "a replicating store must get its crypt passwords seeded once at <root path>/replica-crypt, got '$got'"
+[ "$got" = '{"password":"<random:48>","password2":"<random:48>","prefix":"","previousPassword":"","previousPassword2":"","previousPrefix":""}' ] \
+  || fail "a replicating store must get its crypt passwords seeded once at <root path>/replica-crypt, and room for the ones they replace, got '$got'"
 got=$(yq -o=json -I=0 "$seeds | select(.path == \"ohmlab/platforms/production/core/rustfs-backups/replica\") | .data" "$work/replica.yaml" | jq -cS .)
 [ "$got" = '{"accessKey":"","secretKey":""}' ] \
   || fail "a replicating store must get its cloud key's path as an empty placeholder seed at <root path>/replica, got '$got'"

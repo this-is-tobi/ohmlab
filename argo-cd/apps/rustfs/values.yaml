@@ -245,7 +245,8 @@ replica:
   # refilled after a lost volume never empties its replica.
   allowShrink: false
   # More rclone flags, for example --size-only when comparing modification
-  # times costs too many requests.
+  # times costs too many requests. The deletion of a replaced copy leaves them
+  # out.
   extraArgs: []
   image:
     repository: docker.io/rclone/rclone
