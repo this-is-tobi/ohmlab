@@ -1,0 +1,8 @@
+---
+# k3s/token defaults
+# Longest a node's k3s may take to restart, then to answer again, in seconds.
+token_ready_timeout: 600
+# Pause between two looks at it.
+token_poll_delay: 5
+# Node name as the cluster knows it, when it differs from the inventory name.
+token_node_name: "{{ common_upgrade_node_name | default(inventory_hostname) }}"

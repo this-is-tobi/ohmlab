@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  author: this-is-tobi
+  role_name: token
+  namespace: k3s
+  license: MIT
+  description: Resolve and replace the token K3s nodes join with.
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Debian
+      versions: [bookworm]
+  galaxy_tags: [k3s, kubernetes, token, rotation]
+dependencies: []

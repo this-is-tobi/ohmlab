@@ -15,36 +15,14 @@
       else '--server https://' + k3sApiServerEndpoint + ':6443 --token-file /etc/rancher/k3s/token' }}
   no_log: true
 
-# Same fallback chain as the workers role: prefer the runtime token fact set
-# on the primary master earlier in this run, then the vaulted k3sToken, then
-# the token fetched to the controller by a previous run
-# (inventory/group_vars/.k3sToken) for --limit runs on a single secondary.
-- name: Resolve k3s join token (secondary masters)
-  ansible.builtin.set_fact:
-    masters_k3s_join_token: >-
-      {{ (hostvars[groups['masters'][0]]['k3s_token'] | default(''))
-         or (k3sToken | default(''))
-         or lookup('ansible.builtin.file',
-                   inventory_dir + '/group_vars/.k3sToken',
-                   errors='ignore')
-         or '' }}
-  no_log: true
-  when: not masters_is_primary
-
-- name: Assert k3s join token is available (secondary masters)
-  ansible.builtin.assert:
-    that:
-      - masters_k3s_join_token | trim | length > 0
-    fail_msg: >-
-      No k3s join token available: run the play with the primary master
-      included, set vault_k3s_token in inventory/group_vars/vault.yml, or
-      make sure inventory/group_vars/.k3sToken exists from a previous run.
-    quiet: true
+- name: Resolve the k3s join token (secondary masters)
+  ansible.builtin.import_role:
+    name: k3s/token
   when: not masters_is_primary
 
 - name: Deploy k3s token file for joining masters
   ansible.builtin.copy:
-    content: "{{ masters_k3s_join_token | trim }}"
+    content: "{{ token_join }}"
     dest: /etc/rancher/k3s/token
     owner: root
     group: root
@@ -138,6 +116,7 @@
   ansible.builtin.slurp:
     path: /var/lib/rancher/k3s/server/node-token
   register: k3s_node_token
+  no_log: true
 
 - name: Store Master node-token
   ansible.builtin.set_fact:

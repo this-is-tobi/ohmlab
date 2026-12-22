@@ -1,0 +1,22 @@
+---
+- name: Stop unless a rotation took place
+  ansible.builtin.command: grep -qx done {{ token_progress_file }}
+  changed_when: false
+  check_mode: false
+
+# Every node uses the new token. The snapshot taken before opens with the old
+# one, which may have leaked.
+- name: Delete the snapshot taken before
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      for snapshot in /var/lib/rancher/k3s/server/db/snapshots/{{ token_snapshot }}-*; do
+        [ -e "$snapshot" ] || continue
+        k3s etcd-snapshot delete "$(basename "$snapshot")"
+      done
+  changed_when: true
+
+- name: Forget the rotation
+  ansible.builtin.file:
+    path: "{{ token_progress_file }}"
+    state: absent

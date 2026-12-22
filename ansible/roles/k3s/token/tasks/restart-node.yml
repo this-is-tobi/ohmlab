@@ -1,0 +1,69 @@
+---
+- name: Look whether k3s runs
+  ansible.builtin.systemd:
+    name: k3s
+  register: token_k3s_was
+
+# A server that started with the old token wrote it back in this file, and k3s
+# then refuses to start, whatever the token: the file is newer than the
+# datastore's copy, from which it is made again.
+- name: Remove what a start with the old token left
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/server/cred/passwd
+    state: absent
+  when:
+    - inventory_hostname in groups['masters']
+    - token_k3s_was.status.ActiveState != 'active'
+
+- name: Restart k3s
+  ansible.builtin.systemd:
+    name: k3s
+    state: restarted
+  # The unit has no limit of its own.
+  timeout: "{{ token_ready_timeout }}"
+  register: token_k3s_restart
+  until: token_k3s_restart is succeeded
+  retries: 3
+  delay: 10
+
+- name: Wait for the server to be ready
+  ansible.builtin.command: k3s kubectl get --raw /readyz --request-timeout=10s
+  register: token_readyz
+  until: token_readyz.rc == 0
+  retries: "{{ (token_ready_timeout | int // token_poll_delay | int) + 1 }}"
+  delay: "{{ token_poll_delay }}"
+  changed_when: false
+  when: inventory_hostname in groups['masters']
+
+# A node stays Ready for a while after its kubelet stops: what tells it is back
+# is a heartbeat it sends after the restart.
+- name: Read the node's last heartbeat
+  ansible.builtin.command: >-
+    k3s kubectl get lease -n kube-node-lease {{ token_node_name }} --request-timeout=15s -o jsonpath={.spec.renewTime}
+  delegate_to: "{{ inventory_hostname if inventory_hostname in groups['masters'] else token_primary }}"
+  register: token_heartbeat
+  until: token_heartbeat.rc == 0
+  retries: 12
+  delay: "{{ token_poll_delay }}"
+  changed_when: false
+
+- name: Wait for another one from a node that is ready
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      k3s kubectl get lease -n kube-node-lease {{ token_node_name }} --request-timeout=15s -o jsonpath='{.spec.renewTime}{"\n"}'
+      k3s kubectl get node {{ token_node_name }} --request-timeout=15s -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
+  delegate_to: "{{ inventory_hostname if inventory_hostname in groups['masters'] else token_primary }}"
+  register: token_back
+  until:
+    - token_back.rc == 0
+    - token_back.stdout_lines[0] | default('') != token_heartbeat.stdout
+    - token_back.stdout_lines[1] | default('') == 'True'
+  retries: "{{ (token_ready_timeout | int // token_poll_delay | int) + 1 }}"
+  delay: "{{ token_poll_delay }}"
+  changed_when: false
+
+- name: Note that the node uses the new token
+  ansible.builtin.file:
+    path: "{{ token_restart_file }}"
+    state: absent

@@ -7,35 +7,13 @@
     group: root
     mode: "0700"
 
-# Same fallback chain as the masters role: prefer the runtime token fact read
-# from the primary master earlier in this run (the only source that exists on
-# a fresh install, where the vaulted k3sToken is still empty), then the
-# vaulted k3sToken, then the token fetched to the controller by a previous
-# masters run (inventory/group_vars/.k3sToken) for --limit runs.
-- name: Resolve k3s join token
-  ansible.builtin.set_fact:
-    workers_k3s_join_token: >-
-      {{ (hostvars[groups['masters'][0]]['k3s_token'] | default(''))
-         or (k3sToken | default(''))
-         or lookup('ansible.builtin.file',
-                   inventory_dir + '/group_vars/.k3sToken',
-                   errors='ignore')
-         or '' }}
-  no_log: true
-
-- name: Assert k3s join token is available
-  ansible.builtin.assert:
-    that:
-      - workers_k3s_join_token | trim | length > 0
-    fail_msg: >-
-      No k3s join token available: run the masters play first (full run),
-      set vault_k3s_token in inventory/group_vars/vault.yml, or make sure
-      inventory/group_vars/.k3sToken exists from a previous masters run.
-    quiet: true
+- name: Resolve the k3s join token
+  ansible.builtin.import_role:
+    name: k3s/token
 
 - name: Deploy k3s token file
   ansible.builtin.copy:
-    content: "{{ workers_k3s_join_token | trim }}"
+    content: "{{ token_join }}"
     dest: /etc/rancher/k3s/token
     owner: root
     group: root
