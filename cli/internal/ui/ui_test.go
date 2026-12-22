@@ -173,3 +173,24 @@ func TestConfirmWord(t *testing.T) {
 		t.Errorf("without a terminal: got %v, want an error naming --yes", err)
 	}
 }
+
+// A secret has no default and no flag: without someone to type it, nothing is
+// read, whatever --yes says.
+func TestSecretNeedsATerminal(t *testing.T) {
+	for name, o := range map[string]Options{
+		"json":             {Mode: JSON},
+		"json with yes":    {Mode: JSON, Yes: true},
+		"a pipe":           {Mode: Human},
+		"a pipe, with yes": {Mode: Human, Yes: true},
+	} {
+		in := strings.NewReader("hunter2\n")
+		o.Out, o.Err, o.In = io.Discard, io.Discard, in
+		got, err := New(o).Secret("New key")
+		if err == nil || got != "" {
+			t.Errorf("%s: %q, %v, want an error", name, got, err)
+		}
+		if in.Len() != len("hunter2\n") {
+			t.Errorf("%s: read from the input", name)
+		}
+	}
+}
