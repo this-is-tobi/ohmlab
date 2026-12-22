@@ -52,7 +52,7 @@ curl -fsS "$OHMLAB_TEST_VAULT_ADDR/v1/sys/health" >/dev/null 2>&1 || { _ohmlab_f
 _ohmlab_empty() {
   printf 'storage "inmem" {}\nlistener "tcp" {\n  address = "127.0.0.1:%s"\n  tls_disable = true\n}\ndisable_mlock = true\n' "$1" >"$_ohmlab_dir/$1.hcl"
   "$_ohmlab_dir/vault" server -config="$_ohmlab_dir/$1.hcl" >"$_ohmlab_dir/$1.log" 2>&1 &
-  for _ohmlab_i in $(seq 1 50); do
+  for _ohmlab_i in $(seq 1 150); do
     curl -fsS "http://127.0.0.1:$1/v1/sys/seal-status" >/dev/null 2>&1 && return 0
     sleep 0.2
   done
