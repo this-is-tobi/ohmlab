@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -176,5 +177,45 @@ func TestWriteIsYAMLWithEverySection(t *testing.T) {
 	}
 	if _, ok := back["k3s"]; ok {
 		t.Error("a k3s section with --no-k3s")
+	}
+}
+
+// A snapshot of Vault opens only with the unseal keys of its day, so the
+// bundle carries every set a snapshot still kept somewhere may need.
+func TestPreviousKeysTravelInTheBundle(t *testing.T) {
+	s := unsealSecret("vault-unseal-0", "vault-unseal-1")
+	for _, day := range []int{1, 15} {
+		prefix := PreviousPrefix(time.Date(2026, 11, day, 8, 30, 0, 0, time.UTC))
+		for i := range 2 {
+			s.Data[prefix+"vault-unseal-"+strconv.Itoa(i)] = []byte("day" + strconv.Itoa(day) + "-" + strconv.Itoa(i))
+		}
+	}
+	b, err := Collect(t.Context(), fake.NewClientset(s), "c", noK3s())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(b.Vault.UnsealKeys, " "); got != "key-0 key-1" {
+		t.Errorf("unseal keys = %q: the keys in use only", got)
+	}
+	want := []PreviousKeys{
+		{Rotated: "2026-11-15T08:30:00Z", KeepUntil: "2027-01-14T08:30:00Z", UnsealKeys: []string{"day15-0", "day15-1"}},
+		{Rotated: "2026-11-01T08:30:00Z", KeepUntil: "2026-12-31T08:30:00Z", UnsealKeys: []string{"day1-0", "day1-1"}},
+	}
+	if !reflect.DeepEqual(b.Vault.PreviousUnsealKeys, want) {
+		t.Errorf("previous keys = %+v\nwant            %+v", b.Vault.PreviousUnsealKeys, want)
+	}
+}
+
+// Halfway through a rotation nobody knows yet which set Vault takes: a bundle
+// made then could hold the wrong one.
+func TestAHalfDoneRotationRefusesABundle(t *testing.T) {
+	s := unsealSecret("vault-unseal-0")
+	s.Data[NextPrefix+"vault-unseal-0"] = []byte("staged-key")
+	_, err := Collect(t.Context(), fake.NewClientset(s), "c", noK3s())
+	if err == nil || !strings.Contains(err.Error(), "ohmlab rotate --resume") {
+		t.Fatalf("error %v, want one naming ohmlab rotate --resume", err)
+	}
+	if strings.Contains(err.Error(), "staged-key") {
+		t.Errorf("the error carries a value: %q", err)
 	}
 }

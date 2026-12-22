@@ -50,6 +50,8 @@ type Bundle struct {
 type Vault struct {
 	RootToken  string   `json:"rootToken"`
 	UnsealKeys []string `json:"unsealKeys"`
+	// PreviousUnsealKeys open the snapshots taken before a rotation.
+	PreviousUnsealKeys []PreviousKeys `json:"previousUnsealKeys,omitempty"`
 }
 
 // K3s restores an etcd snapshot of this cluster.
@@ -163,6 +165,9 @@ func vaultKeys(ctx context.Context, cs kubernetes.Interface, ns, name string) (V
 	}
 	last := -1
 	for k := range s.Data {
+		if strings.HasPrefix(k, NextPrefix+"vault-unseal-") {
+			return Vault{}, fmt.Errorf("Secret %s/%s holds unseal keys of a rotation that did not finish: run ohmlab rotate --resume first", ns, name)
+		}
 		if n, err := strconv.Atoi(strings.TrimPrefix(k, "vault-unseal-")); err == nil && strings.HasPrefix(k, "vault-unseal-") && n > last {
 			last = n
 		}
@@ -179,7 +184,7 @@ func vaultKeys(ctx context.Context, cs kubernetes.Interface, ns, name string) (V
 		}
 		keys = append(keys, v)
 	}
-	return Vault{RootToken: root, UnsealKeys: keys}, nil
+	return Vault{RootToken: root, UnsealKeys: keys, PreviousUnsealKeys: previousKeys(s.Data)}, nil
 }
 
 func replicaOf(ctx context.Context, cs kubernetes.Interface, cm *corev1.ConfigMap) (Replica, error) {
