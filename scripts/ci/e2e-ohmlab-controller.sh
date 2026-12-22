@@ -96,6 +96,7 @@ kvversion() { kvget "$1" | jq -r '.metadata.version'; }
 # Conditions for `eventually`, evaluated each time it polls.
 field_is() { [ "$(kvfield "$1" "$2")" = "$3" ]; }
 field_is_not() { [ "$(kvfield "$1" "$2")" != "$3" ]; }
+reason_is() { [ "$(k -n "$NS_VAULT" get vaultseed "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}')" = "$2" ]; }
 
 # The storage target. A key never reaches an argument list or the output: the
 # script reads it into a variable and hands it over on standard input.
@@ -462,7 +463,7 @@ spec: {path: ohmlab/platforms/production/core/refused, deletionPolicy: Delete, d
 YAML
 eventually 60 "refused Ready" ready refused
 k -n "$NS_VAULT" delete vaultseed refused --wait=false >/dev/null
-eventually 60 "the refusal to be reported" test "$(k -n "$NS_VAULT" get vaultseed refused -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}')" = Forbidden
+eventually 60 "the refusal to be reported" reason_is refused Forbidden
 # ... and works once the policy grants it. The finalizer was kept, so the same object finishes.
 vexec_in policy write ohmlab-controller-vault - <"$POLICY_DELETE" >/dev/null
 eventually 90 "the refused object to be removed" bash -c "! kubectl --context $CTX -n $NS_VAULT get vaultseed refused"
