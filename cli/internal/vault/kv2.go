@@ -173,24 +173,7 @@ func (c *Client) send(ctx context.Context, method, path string, body any, token 
 	}
 	backoff := 200 * time.Millisecond
 	for attempt := 0; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, method, c.addr+path, bytes.NewReader(payload))
-		if err != nil {
-			return 0, nil, fmt.Errorf("build request: %w", err)
-		}
-		if token != "" {
-			req.Header.Set("X-Vault-Token", token)
-		}
-		if payload != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		resp, err := c.client.Do(req)
-		var status int
-		var reply []byte
-		if err == nil {
-			status = resp.StatusCode
-			reply, err = io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-			_ = resp.Body.Close()
-		}
+		status, reply, err := c.exchange(ctx, method, path, payload, token)
 		retryable := err != nil || status == http.StatusTooManyRequests || status >= 500
 		if !retryable || attempt >= 2 {
 			if err != nil {
@@ -205,6 +188,27 @@ func (c *Client) send(ctx context.Context, method, path string, body any, token 
 			backoff *= 2
 		}
 	}
+}
+
+// exchange is one HTTP request and its bounded reply.
+func (c *Client) exchange(ctx context.Context, method, path string, payload []byte, token string) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.addr+path, bytes.NewReader(payload))
+	if err != nil {
+		return 0, nil, fmt.Errorf("build request: %w", err)
+	}
+	if token != "" {
+		req.Header.Set("X-Vault-Token", token)
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	reply, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	_ = resp.Body.Close()
+	return resp.StatusCode, reply, err
 }
 
 // vaultMessage extracts Vault's error text, bounded, never the request body.
