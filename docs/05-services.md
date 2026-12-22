@@ -367,6 +367,12 @@ vault kv patch -mount=<instance> platforms/production/tenant/actions-runner-cont
 # {"githubApp": {"id": "...", "installationId": "...", "privateKey": "-----BEGIN RSA PRIVATE KEY-----\n..."}}
 ```
 
+Vault logs every request and answer to the output of the active pod, secret values and tokens hashed (`vault.audit.enabled`, on by default), so what a token did can be read back after a leak. In Grafana, on the Loki data source:
+
+```logql
+{namespace="vault-operator-system", container="vault"} |= "\"type\":\"response\""
+```
+
 #### Multi-cluster (spoke clusters)
 
 Everything above assumes the Vault Secrets Operator and Vault run in the same cluster, the default. A Vault can also serve instances on other clusters, which read it with the jwt method: [a remote Vault](09-topologies/40-remote-vault.md).

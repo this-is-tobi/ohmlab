@@ -62,6 +62,20 @@ render "$work/novso.yaml" --api-versions monitoring.coreos.com/v1 --set vso.enab
 [ -z "$(yq 'select(.kind == "ServiceMonitor" and .metadata.name == "vault-secrets-operator") | .kind' "$work/novso.yaml")" ] \
   || fail "the VSO monitor renders with VSO off"
 
+# Vault records its requests and answers on the pod's output, where the log
+# pipeline reads them. An instance's own audit devices are added to it, never
+# instead of it.
+audit() { yq -o=json -I=0 'select(.kind == "Vault") | .spec.externalConfig.audit' "$1"; }
+render "$work/audit.yaml"
+got=$(audit "$work/audit.yaml" | jq -c '[.[] | [.type, .path, .options.file_path]]')
+[ "$got" = '[["file","stdout","stdout"]]' ] || fail "Vault must have one audit device, a file on stdout, got '$got'"
+render "$work/noaudit.yaml" --set vault.audit.enabled=false
+got=$(audit "$work/noaudit.yaml")
+[ "$got" = null ] || fail "vault.audit.enabled=false must leave no audit key, got '$got'"
+render "$work/ownaudit.yaml" --set-json 'vault.externalConfig.audit=[{"type":"file","path":"disk","options":{"file_path":"/tmp/a"}}]'
+got=$(audit "$work/ownaudit.yaml" | jq -c '[.[].path]')
+[ "$got" = '["disk","stdout"]' ] || fail "an instance's audit devices must be kept beside stdout, got '$got'"
+
 # Each Argo CD reads only its own tier's path: the core one's holds the
 # credentials of the clusters it deploys to, which a tenant must not read.
 # argo_paths <policy>: the paths of that policy, comma-separated.

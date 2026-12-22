@@ -207,6 +207,14 @@ spec:
     {{- fail (printf "the roles %s need a kubernetes entry in vault.externalConfig.auth" (join ", " $names)) }}
     {{- end }}
     {{- end }}
+    {{- $audit := deepCopy (.Values.vault.externalConfig.audit | default list) }}
+    {{- if .Values.vault.audit.enabled }}
+    {{- $audit = append $audit (dict "type" "file" "path" "stdout" "description" "Requests and answers, on the pod's output" "options" (dict "file_path" "stdout")) }}
+    {{- end }}
+    {{- with $audit }}
+    audit:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
     {{- if or $policies $spokes }}
     policies:
       {{- with $policies }}
