@@ -77,7 +77,7 @@ vault:
     node-type: worker
   image:
     repository: hashicorp/vault
-    tag: 2.2.2
+    tag: 2.2.3
   bankVaultsImage: "ghcr.io/bank-vaults/bank-vaults:v1.34.0"
   service:
     type: ClusterIP
