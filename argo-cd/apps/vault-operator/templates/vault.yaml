@@ -13,6 +13,10 @@ spec:
   nodeSelector:
     {{- toYaml .Values.vault.nodeSelector | nindent 4 }}
   {{- end }}
+  {{- with .Values.vault.affinity }}
+  affinity:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   image: {{ .Values.vault.image.repository }}:{{ .Values.vault.image.tag }}
   bankVaultsImage: {{ .Values.vault.bankVaultsImage }}
   {{- if or .Values.vault.service.annotations .Values.vault.agent.enabled }}
