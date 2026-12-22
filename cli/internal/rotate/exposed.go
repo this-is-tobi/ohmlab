@@ -7,8 +7,11 @@ import (
 )
 
 // Items lists what can be replaced, in the order a run takes: what opens the
-// backups outside first, then what opens Vault.
-func Items() []Item { return []Item{CloudKey(), VaultRoot(), UnsealKeys()} }
+// backups outside first, then what opens Vault, then what restarts the nodes
+// and what copies for hours.
+func Items() []Item {
+	return []Item{CloudKey(), VaultRoot(), UnsealKeys(), K3sToken(), ReplicaPasswords()}
+}
 
 // Pick returns the items named, each once, in the order a run takes.
 func Pick(names []string) ([]Item, error) {
@@ -28,10 +31,7 @@ func Pick(names []string) ([]Item, error) {
 	return out, nil
 }
 
-const (
-	leftK3sToken  = "the k3s token: k3s token rotate, then restart every server and agent with the new one"
-	leftClusterCA = "the cluster CA: k3s certificate rotate-ca, the only thing that ends a leaked admin kubeconfig"
-)
+const leftClusterCA = "the cluster CA: k3s certificate rotate-ca, the only thing that ends a leaked admin kubeconfig"
 
 // exposures says, for each thing that can leak, what a run replaces and what
 // it leaves to do by hand.
@@ -44,12 +44,12 @@ var exposures = []struct {
 		"every value stored in Vault: whoever held the token could read them all",
 	}},
 	{name: "unseal-keys", items: []string{"unseal-keys"}},
-	{name: "bundle", items: []string{"cloud-key", "vault-root", "unseal-keys"}, left: []string{
-		leftK3sToken,
-		"the replica's crypt passwords: a new copy under a new prefix, then the old one deleted",
+	{name: "bundle", items: []string{"cloud-key", "vault-root", "unseal-keys", k3sToken, replicaPasswords}, left: []string{
 		"every Kubernetes Secret and the cluster CA: the etcd snapshots on the replica hold them, and the bundle opens those",
 	}},
-	{name: "k3s-token", left: []string{leftK3sToken, leftClusterCA}},
+	{name: k3sToken, items: []string{k3sToken}, left: []string{
+		leftClusterCA + ": the token gives its key to whoever asks a server",
+	}},
 	{name: "kubeconfig", left: []string{
 		leftClusterCA + "; for a kubeconfig made by the k3s/users role, remove its role bindings instead",
 	}},

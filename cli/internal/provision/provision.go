@@ -4,13 +4,19 @@
 package provision
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/this-is-tobi/ohmlab/cli/internal/ansible"
+	"github.com/this-is-tobi/ohmlab/cli/internal/config"
 	"github.com/this-is-tobi/ohmlab/cli/internal/runner"
 )
 
@@ -19,6 +25,8 @@ const (
 	DestroyTag = "k3s-destroy"
 	// UpgradeOSTag upgrades the packages of every host, one at a time.
 	UpgradeOSTag = "os-upgrade"
+	// RotateTokenTag replaces the token k3s nodes join with, on every node.
+	RotateTokenTag = "k3s-rotate-token"
 )
 
 // playbookGrace is how long an interrupted ansible-playbook has to stop the
@@ -28,7 +36,8 @@ const playbookGrace = 30 * time.Second
 // Options are what a provision run works with.
 type Options struct {
 	Product, Playbook, Inventory, VaultPasswordFile string
-	// Kubeconfig is the file the k3s-users play reaches the cluster through.
+	// Kubeconfig is the file the k3s-users play reaches the cluster through;
+	// empty when the tags leave that play out.
 	Kubeconfig string
 	Tags       []string
 	// Extra goes to ansible-playbook as it is, after the CLI's own arguments.
@@ -43,8 +52,47 @@ func DefaultPlaybook(product string) string {
 
 // PlaybookCommand is the ansible-playbook run.
 func PlaybookCommand(o Options) runner.Cmd {
-	args := []string{o.Playbook, "-i", o.Inventory, "--tags", strings.Join(o.Tags, ","), "-e", extraVars(o.Kubeconfig)}
+	args := []string{o.Playbook, "-i", o.Inventory, "--tags", strings.Join(o.Tags, ",")}
+	if o.Kubeconfig != "" {
+		args = append(args, "-e", extraVars(o.Kubeconfig))
+	}
 	return runner.Cmd{Name: "ansible-playbook", Args: append(args, o.Extra...), Env: env(o), Grace: playbookGrace}
+}
+
+// Problems lists what would keep the playbook from running on the inventory.
+func Problems(o Options) []error {
+	var out []error
+	if err := ansible.Check(o.Product, o.VaultPasswordFile); err != nil {
+		out = append(out, err)
+	}
+	if st, err := os.Stat(o.Playbook); err != nil || !st.Mode().IsRegular() {
+		out = append(out, fmt.Errorf("no playbook at %s: pass --product with a checkout of ohmlab, or the right --playbook to ohmlab provision", o.Playbook))
+	}
+	// The playbook reads the inventory's group_vars next to its hosts.
+	if st, err := os.Stat(o.Inventory); err != nil || !st.IsDir() {
+		out = append(out, fmt.Errorf("the inventory %s is not a directory laid out like the product's ansible/inventory-example: pass --inventory, set $ANSIBLE_INVENTORY or inventory in %s", o.Inventory, config.DefaultPath))
+	}
+	return out
+}
+
+// HasTag reports whether the playbook names a tag. Ansible runs nothing for a
+// tag it does not find, and succeeds.
+func HasTag(playbook, tag string) (bool, error) {
+	b, err := os.ReadFile(playbook)
+	return bytes.Contains(b, []byte(tag)), err
+}
+
+// Failure words a tool's failure without its stderr, for one that is on screen
+// already.
+func Failure(ctx context.Context, err error) error {
+	var exit *runner.ExitError
+	switch {
+	case !errors.As(err, &exit):
+		return err
+	case ctx.Err() != nil:
+		return fmt.Errorf("%s was interrupted", exit.Name)
+	}
+	return fmt.Errorf("%s exited %d", exit.Name, exit.Code)
 }
 
 // CollectionsCommand installs or upgrades the collections the playbook needs.

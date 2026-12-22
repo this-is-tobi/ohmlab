@@ -6,8 +6,8 @@ package rotate
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"k8s.io/client-go/dynamic"
@@ -24,6 +24,8 @@ type Env struct {
 	// Vault connects to the cluster's Vault with a token; the returned func
 	// ends the connection.
 	Vault func(ctx context.Context, token string) (*vault.Client, func(), error)
+	// Nodes reaches the machines, which the cluster's API does not.
+	Nodes Nodes
 	UI    *ui.UI
 	Now   func() time.Time
 }
@@ -37,12 +39,24 @@ type Item struct {
 	Run func(ctx context.Context, env Env) error
 }
 
+func namesOf(items []Item) []string {
+	var out []string
+	for _, it := range items {
+		out = append(out, it.Name)
+	}
+	return out
+}
+
 // Plan prints what a run would do.
 func Plan(ctx context.Context, env Env, items []Item) error {
-	for _, it := range items {
+	for i, it := range items {
 		steps, err := it.Describe(ctx, env)
 		if err != nil {
-			return fmt.Errorf("%s: %w", it.Name, err)
+			err = fmt.Errorf("%s: %w", it.Name, err)
+			if others := slices.Delete(slices.Clone(items), i, i+1); len(others) > 0 {
+				err = fmt.Errorf("%w\nTo do the others first: ohmlab rotate %s", err, strings.Join(namesOf(others), " "))
+			}
+			return err
 		}
 		env.UI.Info("%s: %s", it.Name, it.Summary)
 		for _, s := range steps {
@@ -53,8 +67,8 @@ func Plan(ctx context.Context, env Env, items []Item) error {
 }
 
 // Run replaces the items j does not list as done, in order, and stops at the
-// first failure. The journal at path follows the run, and goes when nothing it
-// was asked for is left.
+// first failure. The journal at path follows the run, and stays: a run is over
+// once the bundle is written, which is the caller's to do.
 func Run(ctx context.Context, env Env, items []Item, j *Journal, path string) error {
 	if err := j.Save(path); err != nil {
 		return err
@@ -76,8 +90,5 @@ func Run(ctx context.Context, env Env, items []Item, j *Journal, path string) er
 			return err
 		}
 	}
-	if len(j.Left()) > 0 {
-		return nil
-	}
-	return os.Remove(path)
+	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -15,12 +16,16 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/this-is-tobi/ohmlab/cli/internal/breakglass"
+	"github.com/this-is-tobi/ohmlab/cli/internal/config"
 	"github.com/this-is-tobi/ohmlab/cli/internal/kubeclient"
+	"github.com/this-is-tobi/ohmlab/cli/internal/provision"
 	"github.com/this-is-tobi/ohmlab/cli/internal/rotate"
+	"github.com/this-is-tobi/ohmlab/cli/internal/runner"
 	"github.com/this-is-tobi/ohmlab/cli/internal/tlsaudit"
 	"github.com/this-is-tobi/ohmlab/cli/internal/ui"
 	"github.com/this-is-tobi/ohmlab/cli/internal/vault"
@@ -35,11 +40,14 @@ type options struct {
 	bundle       string
 	k3sTokenFile string
 	noK3s        bool
-	journal      string // set from the context
+	// Set from the cluster.
+	journal string
+	inUse   func(ctx context.Context, token string) error
 }
 
 var flags struct {
 	options
+	workspace           config.Flags
 	kubeconfig, context string
 	yes                 bool
 }
@@ -53,22 +61,27 @@ Name the items, or say what leaked with --exposed: the command then works out
 what to replace, and lists what is still exposed and has to be done by hand.
 With neither, it lists both.
 
-  cloud-key     the key of each store's cloud replica (you make the new one)
-  vault-root    Vault's root token
-  unseal-keys   Vault's unseal keys, then its encryption key
+  cloud-key          the key of each store's cloud replica (you make the new one)
+  vault-root         Vault's root token
+  unseal-keys        Vault's unseal keys, then its encryption key
+  k3s-token          the token k3s nodes join with: k3s restarts on every node
+  replica-passwords  the passwords of each store's cloud replica: everything is
+                     copied again, which can take hours
 
-It works from the kubeconfig alone, on a cluster whose Vault bank-vaults
-unseals from the Secret vault-operator-system/vault-unseal-keys. Everything is
-checked before anything changes, and no value is printed. A run that stops is
-finished with --resume.
+It works from the kubeconfig, on a cluster whose Vault bank-vaults unseals from
+the Secret vault-operator-system/vault-unseal-keys. k3s-token also needs
+ansible-playbook, and the workspace's inventory, vault password file and
+product checkout, as ohmlab provision does. Everything is checked before
+anything changes, and no value is printed. A run that stops is finished with
+--resume.
 
 What it replaces is in the break-glass bundle, so it writes a new one to
 --bundle: put it in the password manager, then delete the file. Keep the old
 bundle too, for as long as a backup made before the rotation is kept.`,
 	Example: `  ohmlab rotate --exposed bundle --dry-run
-  ohmlab rotate --exposed bundle --bundle ./bundle.yaml --k3s-token-file inventory/group_vars/.k3sToken
+  ohmlab rotate --exposed bundle --bundle ./bundle.yaml
   ohmlab rotate vault-root --bundle ./bundle.yaml --no-k3s
-  ohmlab rotate --resume --bundle ./bundle.yaml --no-k3s`,
+  ohmlab rotate --resume --bundle ./bundle.yaml`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// An interrupt ends the run between two calls, so that what must be
 		// undone is, and the journal says where it stopped.
@@ -86,13 +99,26 @@ bundle too, for as long as a backup made before the rotation is kept.`,
 		if err != nil {
 			return err
 		}
-		if o.journal, err = rotate.JournalPath(contextName); err != nil {
-			return err
-		}
 		cs, err := kubernetes.NewForConfig(cfg)
 		if err != nil {
 			return err
 		}
+		system, err := cs.CoreV1().Namespaces().Get(ctx, metav1.NamespaceSystem, metav1.GetOptions{})
+		if err != nil {
+			return fmt.Errorf("reach the cluster of context %s: %w", contextName, err)
+		}
+		if o.journal, err = rotate.JournalPath(contextName, string(system.UID)); err != nil {
+			return err
+		}
+		cwd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		settings, _, err := config.Resolve(cwd, flags.workspace, os.Getenv)
+		if err != nil {
+			return err
+		}
+		env.Nodes = nodes(runner.Exec{}, env.UI, os.Stdout, os.Stderr, settings, os.Getenv, !color)
 		if env.Dynamic, err = dynamic.NewForConfig(cfg); err != nil {
 			return err
 		}
@@ -100,6 +126,7 @@ bundle too, for as long as a backup made before the rotation is kept.`,
 		if err != nil {
 			return err
 		}
+		o.inUse = breakglass.TokenInUse(cfg, func(m string) { env.UI.Warn("%s", m) })
 		env.Kube = cs
 		env.Vault = func(ctx context.Context, token string) (*vault.Client, func(), error) {
 			return vaultconn.Open(ctx, cs, forward, breakglass.VaultNamespace, token)
@@ -110,15 +137,60 @@ bundle too, for as long as a backup made before the rotation is kept.`,
 
 func init() {
 	f := Cmd.Flags()
+	config.AddFlags(f, &flags.workspace)
+	// The inventory says where the playbook runs, not an instance.
+	for _, name := range []string{"instance", "instances"} {
+		_ = f.MarkHidden(name)
+	}
 	f.StringVar(&flags.exposed, "exposed", "", "what leaked: "+strings.Join(rotate.Exposures(), ", "))
 	f.BoolVar(&flags.resume, "resume", false, "finish the run that stopped on this cluster")
 	f.BoolVar(&flags.dryRun, "dry-run", false, "print what would be replaced, and change nothing")
 	f.StringVar(&flags.bundle, "bundle", "", "write the new break-glass bundle to this new file, mode 0600")
-	f.StringVar(&flags.k3sTokenFile, "k3s-token-file", "", "the k3s server token, for the bundle (Ansible writes inventory/group_vars/.k3sToken)")
+	f.StringVar(&flags.k3sTokenFile, "k3s-token-file", "", "the k3s server token, for the bundle (default: group_vars/.k3sToken in the inventory, where Ansible writes it)")
 	f.BoolVar(&flags.noK3s, "no-k3s", false, "leave the k3s token out of the bundle: the cluster is not self-hosted k3s")
 	f.StringVar(&flags.kubeconfig, "kubeconfig", "", "path to kubeconfig (default: $KUBECONFIG, then ~/.kube/config)")
 	f.StringVar(&flags.context, "context", "", "kubeconfig context (default: the current one)")
 	f.BoolVarP(&flags.yes, "yes", "y", false, "go on without asking; a new cloud key still has to be typed")
+}
+
+// nodes runs the playbook of the workspace's product on its inventory.
+func nodes(r runner.Runner, u *ui.UI, out, errOut io.Writer, s config.Settings, getenv func(string) string, noColor bool) rotate.Nodes {
+	o := provision.Options{Product: s.Product, Playbook: provision.DefaultPlaybook(s.Product), Inventory: s.Inventory,
+		VaultPasswordFile: s.VaultPasswordFile, Tags: []string{provision.RotateTokenTag}, NoColor: noColor}
+	play := provision.PlaybookCommand(o)
+	return rotate.Nodes{
+		TokenFile: filepath.Join(s.Inventory, "group_vars", ".k3sToken"),
+		Play:      play.String(),
+		Check: func() error {
+			if problems := provision.Problems(o); len(problems) > 0 {
+				return problems[0]
+			}
+			if ok, err := provision.HasTag(o.Playbook, provision.RotateTokenTag); err != nil {
+				return err
+			} else if !ok {
+				return fmt.Errorf("%s has no play tagged %s: update the checkout of ohmlab in %s", o.Playbook, provision.RotateTokenTag, s.Product)
+			}
+			// Ansible adds the first to --tags, and takes the second from it.
+			for _, name := range []string{"ANSIBLE_RUN_TAGS", "ANSIBLE_SKIP_TAGS"} {
+				if getenv(name) != "" {
+					return fmt.Errorf("$%s is set, and changes what the playbook runs: unset it", name)
+				}
+			}
+			if _, err := r.LookPath(play.Name); err != nil {
+				return fmt.Errorf("%s is not installed: only the product's playbook reaches the nodes", play.Name)
+			}
+			return nil
+		},
+		Rotate: func(ctx context.Context) error {
+			c := play
+			// Off a terminal, stdout carries one JSON record per line.
+			c.Stdout, c.Stderr = errOut, errOut
+			if u.Human() {
+				c.Stdout = out
+			}
+			return provision.Failure(ctx, r.Run(ctx, c))
+		},
+	}
 }
 
 // idle reports whether nothing was asked for.
@@ -127,7 +199,7 @@ func (o options) idle() bool { return len(o.items) == 0 && o.exposed == "" && !o
 func list(u *ui.UI) error {
 	u.Info("What can be replaced:")
 	for _, it := range rotate.Items() {
-		u.Info("  %-12s %s", it.Name, it.Summary)
+		u.Info("  %-17s %s", it.Name, it.Summary)
 	}
 	u.Info("Name one or more, or say what leaked: --exposed %s", strings.Join(rotate.Exposures(), "|"))
 	return nil
@@ -145,18 +217,29 @@ func run(ctx context.Context, env rotate.Env, cluster string, o options) error {
 	if err != nil {
 		return err
 	}
-	if len(items) == 0 {
+	// Resumed with nothing left, a run still lacks its bundle.
+	if len(items) == 0 && !o.resume {
 		env.UI.Info("Nothing this command can replace.")
 		return stillExposed(env.UI, journal.Exposed)
 	}
 
 	var before breakglass.Bundle
 	if !o.dryRun {
+		if o.k3sTokenFile, err = tokenFile(ctx, env, items, o); err != nil {
+			return err
+		}
+		// The servers do not agree on the token while it is being replaced.
+		if slices.Contains(journal.Left(), rotate.K3sToken().Name) {
+			o.inUse = nil
+		}
 		if before, err = checkBundle(ctx, env, cluster, o); err != nil {
 			return err
 		}
 	}
 	env.UI.Info("On cluster %s:", cluster)
+	if len(items) == 0 {
+		env.UI.Info("Everything is replaced, and the bundle is still to write.")
+	}
 	if err := rotate.Plan(ctx, env, items); err != nil {
 		return err
 	}
@@ -164,38 +247,86 @@ func run(ctx context.Context, env rotate.Env, cluster string, o options) error {
 		_ = stillExposed(env.UI, journal.Exposed)
 		return nil
 	}
-	ok, err := env.UI.ConfirmWord(`Type "rotate" to go on`, "rotate")
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errors.New("stopped, nothing was changed")
+	if len(items) > 0 {
+		ok, err := env.UI.ConfirmWord(`Type "rotate" to go on`, "rotate")
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("stopped, nothing was changed")
+		}
 	}
 
+	owed, done := journal.Owed || len(items) == 0, len(journal.Done)
+	journal.Owed = true
+	o.inUse = nil // asked once, before anything changed
 	runErr := rotate.Run(ctx, env, items, journal, o.journal)
 	if runErr != nil {
-		runErr = fmt.Errorf("%w\nWhat is done is recorded. Finish with: ohmlab rotate --resume --bundle <new file>%s", runErr, withoutCloudKey(journal.Left()))
+		runErr = fmt.Errorf("%w\nWhat is done is recorded. Finish with: ohmlab rotate --resume --bundle <new file>%s", runErr, theRest(journal.Left()))
 	}
-	if err := errors.Join(runErr, writeBundle(ctx, env, cluster, o, before)); err != nil {
-		return err
+	bundleErr := writeBundle(ctx, env, cluster, o, before, owed || len(journal.Done) > done)
+	journal.Owed = bundleErr != nil
+	left := journal.Left()
+	if err := errors.Join(runErr, bundleErr); err != nil {
+		return errors.Join(err, journal.Save(o.journal))
 	}
-	var unfinished error
-	if left := journal.Left(); len(left) > 0 {
-		unfinished = fmt.Errorf("the run started on %s still has to do %s: ohmlab rotate --resume",
-			journal.Started.Local().Format("2 January at 15:04"), strings.Join(left, ", "))
+	if len(left) == 0 {
+		return errors.Join(os.Remove(o.journal), stillExposed(env.UI, journal.Exposed))
 	}
-	return errors.Join(unfinished, stillExposed(env.UI, journal.Exposed))
+	unfinished := fmt.Errorf("the run started on %s still has to do %s: ohmlab rotate --resume",
+		journal.Started.Local().Format("2 January at 15:04"), strings.Join(left, ", "))
+	return errors.Join(unfinished, journal.Save(o.journal), stillExposed(env.UI, journal.Exposed))
 }
 
-// withoutCloudKey says how to go on when the cloud key, which depends on a
-// provider and on a copy, holds back what does not.
-func withoutCloudKey(left []string) string {
-	name := rotate.CloudKey().Name
-	if !slices.Contains(left, name) || len(left) == 1 {
+// theRest says how to go on when an item that needs more than the cluster (the
+// cloud key its provider, the k3s token every node) holds back what does not.
+func theRest(left []string) string {
+	items, err := rotate.Pick(left)
+	if err != nil || len(items) < 2 {
 		return ""
 	}
-	others := slices.DeleteFunc(slices.Clone(left), func(l string) bool { return l == name })
-	return "\nTo do the rest before the cloud key: ohmlab rotate " + strings.Join(others, " ") + " --bundle <new file>"
+	stuck := items[0].Name
+	if stuck != rotate.CloudKey().Name && stuck != rotate.K3sToken().Name {
+		return ""
+	}
+	var others []string
+	for _, it := range items[1:] {
+		others = append(others, it.Name)
+	}
+	return "\nTo do the rest before " + stuck + ": ohmlab rotate " + strings.Join(others, " ") + " --bundle <new file>"
+}
+
+// tokenFile settles where the bundle takes the k3s token from: the file the
+// playbook keeps it in, unless another one is named.
+func tokenFile(ctx context.Context, env rotate.Env, items []rotate.Item, o options) (string, error) {
+	kept := env.Nodes.TokenFile
+	if slices.ContainsFunc(items, func(it rotate.Item) bool { return it.Name == rotate.K3sToken().Name }) {
+		k3s, err := rotate.RunsK3s(ctx, env)
+		switch {
+		case err != nil:
+			return "", err
+		case !k3s:
+		case o.noK3s:
+			return "", errors.New("--no-k3s: this run replaces the k3s token, which the bundle has to hold")
+		case o.k3sTokenFile != "" && !sameFile(o.k3sTokenFile, kept):
+			return "", fmt.Errorf("--k3s-token-file: the playbook writes the new token to %s: leave the flag out", kept)
+		default:
+			return kept, nil
+		}
+	}
+	if o.noK3s || o.k3sTokenFile != "" {
+		return o.k3sTokenFile, nil
+	}
+	if _, err := os.Stat(kept); err != nil {
+		return "", nil
+	}
+	return kept, nil
+}
+
+func sameFile(a, b string) bool {
+	one, err := os.Stat(a)
+	other, otherErr := os.Stat(b)
+	return err == nil && otherErr == nil && os.SameFile(one, other)
 }
 
 // order returns the items named, in the order to take them. Unseal keys a run
@@ -293,32 +424,42 @@ func checkBundle(ctx context.Context, env rotate.Env, cluster string, o options)
 		return breakglass.Bundle{}, fmt.Errorf("--bundle: %s is not in a folder that exists", o.bundle)
 	}
 	b, err := collect(ctx, env, cluster, o)
-	if errors.Is(err, breakglass.ErrHalfDone) {
-		return breakglass.Bundle{}, nil // this run begins by finishing it
+	if !errors.Is(err, breakglass.ErrHalfDone) {
+		return b, err
 	}
-	return b, err
+	// This run begins by finishing it. The token is known all the same.
+	if o.noK3s {
+		return breakglass.Bundle{}, nil
+	}
+	token, err := os.ReadFile(o.k3sTokenFile)
+	return breakglass.Bundle{K3s: &breakglass.K3s{Token: strings.TrimSpace(string(token))}}, err
 }
 
 func collect(ctx context.Context, env rotate.Env, cluster string, o options) (breakglass.Bundle, error) {
-	return breakglass.Collect(ctx, env.Kube, cluster, breakglass.Options{K3sTokenFile: o.k3sTokenFile, NoK3s: o.noK3s, Now: env.Now})
+	return breakglass.Collect(ctx, env.Kube, cluster, breakglass.Options{K3sTokenFile: o.k3sTokenFile, NoK3s: o.noK3s, InUse: o.inUse, Now: env.Now})
 }
 
-// writeBundle writes the bundle of now, unless it says what before did. It
-// runs after a failure too: a part of the secrets may have changed.
-func writeBundle(ctx context.Context, env rotate.Env, cluster string, o options, before breakglass.Bundle) error {
+// writeBundle writes the bundle of now, unless it says what before did and
+// none is owed. It runs after a failure too: a part of the secrets may have
+// changed.
+func writeBundle(ctx context.Context, env rotate.Env, cluster string, o options, before breakglass.Bundle, owed bool) error {
 	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer stop()
 	after, err := collect(ctx, env, cluster, o)
 	if err == nil {
 		before.Generated = after.Generated
-		if reflect.DeepEqual(before, after) {
+		if !owed && reflect.DeepEqual(before, after) {
+			env.UI.Info("No bundle was written: nothing in it changed.")
 			return nil
+		}
+		if before.K3s != nil && after.K3s != nil && before.K3s.Token != after.K3s.Token {
+			after.K3s.PreviousTokens = []breakglass.PreviousToken{breakglass.ReplacedToken(before.K3s.Token, env.Now())}
 		}
 		err = breakglass.WriteFile(after, o.bundle)
 	}
 	if err != nil {
 		return fmt.Errorf("no new bundle was written, and the old one may no longer open this cluster. "+
-			"Once this is fixed, make one with ohmlab storage break-glass --output <new file>: %w", err)
+			"Once this is fixed, write one with ohmlab rotate --resume --bundle <new file>: %w", err)
 	}
 	env.UI.Info("Wrote %s: put it in the password manager, then delete it. Keep the old bundle for the backups made before today.", o.bundle)
 	return nil

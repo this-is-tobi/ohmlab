@@ -18,7 +18,9 @@ type Journal struct {
 	Requested []string `json:"requested"`
 	Done      []string `json:"done,omitempty"`
 	// Exposed is what leaked, when the run was asked for that way.
-	Exposed []string  `json:"exposed,omitempty"`
+	Exposed []string `json:"exposed,omitempty"`
+	// Owed is set from the first change until a bundle holds what changed.
+	Owed    bool      `json:"owed,omitempty"`
 	Started time.Time `json:"started"`
 }
 
@@ -47,14 +49,15 @@ func (j *Journal) Left() []string {
 	return out
 }
 
-// JournalPath is where the journal of a run on kubeContext lives.
-func JournalPath(kubeContext string) (string, error) {
+// JournalPath is where the journal of a run on a cluster lives. The UID, of the
+// namespace kube-system, tells it from another one behind the same context.
+func JournalPath(kubeContext, clusterUID string) (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
 	// A context's name may hold slashes and colons.
-	return filepath.Join(dir, "ohmlab", "rotate-"+url.QueryEscape(kubeContext)+".json"), nil
+	return filepath.Join(dir, "ohmlab", "rotate-"+url.QueryEscape(kubeContext)+"-"+url.QueryEscape(clusterUID)+".json"), nil
 }
 
 // LoadJournal reads the journal at path, nil when there is none.
