@@ -170,6 +170,22 @@ func (u *UI) ConfirmWord(question, word string) (bool, error) {
 	return strings.TrimSpace(line) == word, nil
 }
 
+// Secret asks for a value that is not shown as it is typed. Nothing answers it
+// but a person: with no terminal to type on it is an error, whatever Yes says.
+func (u *UI) Secret(question string) (string, error) {
+	in, ok := u.o.In.(*os.File)
+	if !ok || u.o.Mode != Human || !term.IsTerminal(int(in.Fd())) {
+		return "", fmt.Errorf("%s: no terminal to type it on", question)
+	}
+	fmt.Fprintf(u.o.Err, "%s: ", question)
+	b, err := term.ReadPassword(int(in.Fd()))
+	fmt.Fprintln(u.o.Err)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
 const (
 	red    = "31"
 	green  = "32"
