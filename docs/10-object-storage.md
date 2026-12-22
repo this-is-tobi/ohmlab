@@ -184,7 +184,7 @@ cnpg:
 
 The new cluster starts from the newest base backup before the target and replays the WAL after it. It archives under a server name of its own, so its WAL never mixes with the history it came from. Keep both in the values: the bootstrap runs only when the cluster is created, and a later restore takes the last server name as `clusterName`.
 
-**Vault.** A snapshot opens only with the unseal keys of the Vault that took it: keep them outside the cluster, never in the store. Take the newest snapshot from the `vault` claim's bucket with its record's key, then, on that Vault with a root token, `vault operator raft snapshot restore -force <snapshot>`, and unseal with those keys.
+**Vault.** A snapshot opens only with the unseal keys of the Vault that took it, as they were then (after a rotation, [the bundle carries the older ones](#break-glass-bundle)): keep them outside the cluster, never in the store. Take the newest snapshot from the `vault` claim's bucket with its record's key, then, on that Vault with a root token, `vault operator raft snapshot restore -force <snapshot>`, and unseal with those keys.
 
 ## Cloud replica
 
@@ -272,7 +272,9 @@ A rebuild needs a few secrets the cluster cannot keep for itself, since they are
 - Vault's unseal keys and root token: a Vault snapshot opens only with the unseal keys of the Vault that took it;
 - the k3s server token, on a self-hosted k3s cluster: an etcd snapshot restores only with it. k3s's `secrets-encryption` is off, so there is no encryption config to keep.
 
-`ohmlab storage break-glass` collects them into one YAML document, for a password manager ([07-cheat-sheet.md](07-cheat-sheet.md#ohmlab-cli)): `--output` writes a new file only you can read; delete it once stored. Each replica comes with the shell lines that set its rclone remotes, `replica` (the cloud bucket) and `crypt` (its decrypted view). Make the bundle again after a change of the crypt passwords, the cloud key or Vault's unseal keys.
+`ohmlab storage break-glass` collects them into one YAML document, for a password manager ([07-cheat-sheet.md](07-cheat-sheet.md#ohmlab-cli)): `--output` writes a new file only you can read; delete it once stored. Each replica comes with the shell lines that set its rclone remotes, `replica` (the cloud bucket) and `crypt` (its decrypted view). Make the bundle again after a change of the crypt passwords, the cloud key or Vault's unseal keys. After a leak, [`ohmlab rotate`](07-cheat-sheet.md#replacing-secrets-after-a-leak) replaces what can be and writes the new bundle.
+
+A Vault snapshot taken before its unseal keys were replaced still needs the old ones. The bundle carries them under `previousUnsealKeys`, one set per rotation with the time it was `rotated` and a `keepUntil`, 60 days later: a snapshot lives 30 days in the store, then 30 more as an old version on the replica. To open one, use the oldest set rotated after the snapshot was taken, or `unsealKeys` when there is none. The cluster keeps those sets too, beside the keys in use, until the first rotation after they expire.
 
 ### Restore from the replica
 
