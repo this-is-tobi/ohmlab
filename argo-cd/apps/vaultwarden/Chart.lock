@@ -1,12 +1,12 @@
 dependencies:
 - name: vaultwarden
   repository: https://guerzon.github.io/vaultwarden
-  version: 0.46.4
+  version: 0.46.5
 - name: cluster
   repository: https://cloudnative-pg.github.io/charts
   version: 0.9.0
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.2
-digest: sha256:38a18956b9c8223cd46a607cdc80e13fd7db562945d02d4a7fdb2fc075bcd6e7
-generated: "2026-12-18T09:37:39.32470414Z"
+digest: sha256:0149b7e146d17c45d01a2fe709e692b03f6d8fc1487cdb117e901f68e53a5046
+generated: "2026-12-22T04:55:06.920210784Z"
