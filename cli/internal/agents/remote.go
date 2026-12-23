@@ -25,6 +25,9 @@ const (
 	ClientSecret = "argocd-agent-client-tls"
 	// agentWorkload is the agent's Deployment, and its pods' name label.
 	agentWorkload = "argocd-agent-agent"
+	// notTakenOver is what CertificateFromVSO says of a certificate VSO did not
+	// get, once it has one of its own.
+	notTakenOver = "VSO has not taken over the certificate placed there"
 	// renewRequested is the annotation a new certificate is asked with: VSO
 	// syncs when any of them changes, and Argo CD does not see a difference.
 	renewRequested = "ohmlab.fr/renew-requested"
@@ -94,6 +97,20 @@ func notReady(p corev1.Pod) error {
 	return errors.New("the agent runs but does not reach the hub")
 }
 
+// restart replaces the agent's pods. Its Deployment makes new ones.
+func (r Remote) restart(ctx context.Context) error {
+	pods, err := r.Kube.CoreV1().Pods(r.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/name=" + agentWorkload})
+	if err != nil {
+		return fmt.Errorf("list the agent's pods: %w", err)
+	}
+	for _, p := range pods.Items {
+		if err := r.Kube.CoreV1().Pods(r.Namespace).Delete(ctx, p.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("restart the agent: %w", err)
+		}
+	}
+	return nil
+}
+
 // Certificate is the one the agent uses, nil without one.
 func (r Remote) Certificate(ctx context.Context) (*x509.Certificate, error) {
 	s, err := r.Kube.CoreV1().Secrets(r.Namespace).Get(ctx, ClientSecret, metav1.GetOptions{})
@@ -129,7 +146,7 @@ func (r Remote) CertificateFromVSO(ctx context.Context) (bool, string, error) {
 	case !s.valid:
 		return false, s.why, nil
 	case cert == nil || vault.SerialNumber(cert) != s.serial:
-		return false, "VSO has not taken over the first certificate yet", nil
+		return false, notTakenOver, nil
 	}
 	return true, "", nil
 }
@@ -158,6 +175,16 @@ func statusOf(o *unstructured.Unstructured) pkiStatus {
 	return s
 }
 
+// requestRenewal makes VSO get another certificate.
+func requestRenewal(ctx context.Context, dyn dynamic.Interface, namespace, name string, now time.Time) error {
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]string{renewRequested: now.UTC().Format(time.RFC3339Nano)}}})
+	if err != nil {
+		return err
+	}
+	_, err = dyn.Resource(pkiSecrets).Namespace(namespace).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{})
+	return err
+}
+
 // Renew makes VSO replace a certificate, waits for the new one and returns its
 // serial number.
 func Renew(ctx context.Context, dyn dynamic.Interface, namespace, name string, now time.Time) (string, error) {
@@ -170,11 +197,7 @@ func Renew(ctx context.Context, dyn dynamic.Interface, namespace, name string, n
 		return fail(err)
 	}
 	old := statusOf(before).serial
-	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]string{renewRequested: now.UTC().Format(time.RFC3339Nano)}}})
-	if err != nil {
-		return fail(err)
-	}
-	if _, err := client.Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+	if err := requestRenewal(ctx, dyn, namespace, name, now); err != nil {
 		return fail(err)
 	}
 	why := "VSO has not answered yet"
