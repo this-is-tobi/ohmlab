@@ -193,6 +193,23 @@ spec:
     {{- with .Values.ohmlab.controller.audience }}{{ $_ := set $role "audience" . }}{{ end }}
     {{- $roles = append $roles $role }}
     {{- end }}
+    {{- /*
+      The hub's Argo CD asks for the principal's certificates and, per cluster,
+      for the client certificate of its cluster Secret; each cluster's agent
+      asks for its own. No one here signs, reads a key or lists.
+    */}}
+    {{- $agents := include "vault-operator.agentClusters" . | fromYamlArray }}
+    {{- $agentCA := .Values.vault.externalConfig.agentPrincipal }}
+    {{- if $agentCA.host }}
+    {{- $issue := "path \"%s/issue/%s\" { capabilities = [\"create\", \"update\"] }\n" }}
+    {{- $rules := printf (repeat 2 $issue) $agentCA.mount "principal" $agentCA.mount "jwt" }}
+    {{- range $agents }}
+    {{- $rules = printf "%s%s" $rules (printf $issue $agentCA.mount .name) }}
+    {{- $policies = append $policies (dict "name" (printf "argocd-agent-%s" .name) "rules" (printf $issue $agentCA.mount .name)) }}
+    {{- end }}
+    {{- $policies = append $policies (dict "name" "argocd-agent-principal" "rules" $rules) }}
+    {{- $roles = append $roles (dict "name" "argocd-agent-principal" "bound_service_account_names" (list "argocd-agent-vault") "bound_service_account_namespaces" (list $agentCA.namespace) "policies" (list "argocd-agent-principal") "ttl" "15m" "audience" "vault") }}
+    {{- end }}
     {{- /* The snapshot job reads the raft snapshot and nothing else. */}}
     {{- if (index .Values "backup-utils").enabled }}
     {{- $policies = append $policies (dict "name" "vault-backup" "rules" "path \"sys/storage/raft/snapshot\" { capabilities = [\"read\"] }\n") }}
@@ -239,7 +256,7 @@ spec:
       {{- end }}
       {{- end }}
     {{- end }}
-    {{- if or $auth .Values.vault.externalConfig.oidcEnabled $spokes }}
+    {{- if or $auth .Values.vault.externalConfig.oidcEnabled $spokes $agents }}
     auth:
       {{- if $auth }}
       {{- toYaml $auth | nindent 6 }}
@@ -257,16 +274,7 @@ spec:
       - type: jwt
         path: {{ printf "jwt-%s" $i.name | quote }}
         config:
-          {{- with $i.oidcDiscoveryUrl }}
-          # The keys the cluster's issuer publishes, fetched over HTTPS: Vault
-          # calls the issuer, never the cluster's API server, and follows the
-          # provider's key rotations.
-          oidc_discovery_url: {{ . | quote }}
-          {{- else }}
-          # Pinned keys: Vault calls nothing to validate a token.
-          jwt_validation_pubkeys: {{ $i.publicKeys | toJson }}
-          {{- end }}
-          bound_issuer: {{ $i.issuer | quote }}
+          {{- include "vault-operator.jwtConfig" $i | nindent 10 }}
         roles:
         {{- range $app := $i.apps }}
         - name: {{ $app.name | quote }}
@@ -290,6 +298,24 @@ spec:
           token_ttl: {{ $i.tokenTtl | quote }}
           token_max_ttl: {{ $i.tokenMaxTtl | quote }}
         {{- end }}
+      {{- end }}
+      {{- /* The agents' logins: per cluster, not per instance. */}}
+      {{- range $agents }}
+      - type: jwt
+        path: {{ printf "jwt-agent-%s" .name | quote }}
+        config:
+          {{- include "vault-operator.jwtConfig" . | nindent 10 }}
+        roles:
+        - name: argocd-agent
+          role_type: jwt
+          user_claim: sub
+          bound_audiences: [{{ .audience | quote }}]
+          bound_subject: {{ printf "system:serviceaccount:%s:argocd-agent-vault" $.Values.vault.externalConfig.agentPrincipal.namespace | quote }}
+          bound_claims:
+            "/kubernetes.io/namespace": {{ $.Values.vault.externalConfig.agentPrincipal.namespace | quote }}
+          token_policies: [{{ printf "argocd-agent-%s" .name | quote }}]
+          token_ttl: 1h
+          token_max_ttl: 4h
       {{- end }}
       {{- if .Values.vault.externalConfig.oidcEnabled }}
       - type: oidc
@@ -349,7 +375,7 @@ spec:
       group: {{ $a.group | quote }}
     {{- end }}
     {{- end }}
-    {{- if or .Values.vault.externalConfig.secrets $spokes }}
+    {{- if or .Values.vault.externalConfig.secrets $spokes $agentCA.host }}
     {{- /*
       The system mount and the instance's are one mount when an instance keeps
       its core secrets in its own: the first entry of a path is kept (a path
@@ -367,6 +393,9 @@ spec:
     {{- end }}
     {{- range $i := $spokes }}
     {{- $secrets = append $secrets (dict "path" $i.mount "type" "kv" "description" (printf "%s secrets KV store" (title $i.mount)) "options" (dict "version" 2)) }}
+    {{- end }}
+    {{- if $agentCA.host }}
+    {{- $secrets = append $secrets (include "vault-operator.agentPKI" . | fromYaml) }}
     {{- end }}
     secrets:
       {{- toYaml $secrets | nindent 6 }}

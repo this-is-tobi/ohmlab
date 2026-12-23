@@ -78,6 +78,96 @@ path "{{ regexReplaceAll "^([^/]+)/" (.path | toString) "${1}/data/" }}" { capab
 {{- end -}}
 
 {{/*
+The clusters whose Argo CD agent calls this cluster's principal (spokeClusters
+entries with agent: true), as a YAML list: name, how to check its tokens, and
+its audience. Each gets a role of the agents' CA that issues its own name only,
+and a login that can ask for that certificate and nothing else.
+*/}}
+{{- define "vault-operator.agentClusters" -}}
+{{- $out := list -}}
+{{- $seen := dict -}}
+{{- range $cluster := .Values.vault.externalConfig.spokeClusters | default list -}}
+{{- if $cluster.agent -}}
+{{- $name := $cluster.name | default "" | toString -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,53}[a-z0-9])?$" $name) -}}
+{{- fail (printf "agent cluster %q must be a lowercase DNS label of at most 55 characters, the name of its cluster Secret and certificate" $name) -}}
+{{- end -}}
+{{- if has $name (list "principal" "jwt") -}}
+{{- fail (printf "agent cluster %s: %s is a role of the agents' CA, name the cluster otherwise" $name $name) -}}
+{{- end -}}
+{{- if hasKey $seen $name -}}
+{{- fail (printf "agent cluster %s is declared twice" $name) -}}
+{{- end -}}
+{{- $_ := set $seen $name true -}}
+{{- $c := dict "name" $name "audience" ($cluster.audience | default "vault") "issuer" ($cluster.issuer | default $cluster.oidcDiscoveryUrl | default "https://kubernetes.default.svc.cluster.local") -}}
+{{- if $cluster.oidcDiscoveryUrl }}{{ $_ := set $c "oidcDiscoveryUrl" $cluster.oidcDiscoveryUrl }}{{ else }}{{ $_ := set $c "publicKeys" ($cluster.publicKeys | default list) }}{{ end -}}
+{{- $out = append $out $c -}}
+{{- end -}}
+{{- end -}}
+{{- if and $out (not .Values.vault.externalConfig.agentPrincipal.host) -}}
+{{- fail "vault.externalConfig.agentPrincipal.host is required with an agent cluster: the name the agents dial, agentPrincipal.host of the ohmlab chart" -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end -}}
+
+{{/*
+The secrets engine of the agents' CA. Its key is made in Vault and never leaves
+it. create_only: the configurer runs again at every change, and a second
+root/generate fails.
+*/}}
+{{- define "vault-operator.agentPKI" -}}
+{{- $principal := .Values.vault.externalConfig.agentPrincipal -}}
+{{- $strict := dict "allow_any_name" false "allow_bare_domains" true "cn_validations" (list "hostname") "allow_subdomains" false "allow_glob_domains" false "allow_wildcard_certificates" false "allow_localhost" false "allow_ip_sans" false "key_type" "ec" "key_bits" 256 -}}
+{{- $roles := list
+    (merge (dict "name" "principal" "allowed_domains" (list $principal.host "argocd-agent-resource-proxy") "server_flag" true "client_flag" false "max_ttl" "2160h") $strict)
+    (merge (dict "name" "jwt" "allowed_domains" (list "argocd-agent-jwt") "server_flag" false "client_flag" false "key_type" "rsa" "key_bits" 3072 "max_ttl" "8760h") $strict) -}}
+{{- range include "vault-operator.agentClusters" . | fromYamlArray -}}
+{{- $roles = append $roles (merge (dict "name" .name "allowed_domains" (list .name) "server_flag" false "client_flag" true "max_ttl" "336h") $strict) -}}
+{{- end -}}
+path: {{ $principal.mount | quote }}
+type: pki
+description: The CA of the Argo CD agents
+config:
+  default_lease_ttl: 336h
+  max_lease_ttl: 87600h
+configuration:
+  config:
+  # Every renewal leaves a certificate behind: two a week per cluster.
+  - name: auto-tidy
+    enabled: true
+    tidy_cert_store: true
+    safety_buffer: 72h
+    interval_duration: 24h
+  root/generate:
+  - name: internal
+    common_name: argocd-agents
+    issuer_name: agents
+    key_type: ec
+    key_bits: 256
+    ttl: 87600h
+    create_only: true
+  roles:
+  {{- toYaml $roles | nindent 2 }}
+{{- end -}}
+
+{{/*
+How a jwt login checks the tokens of a remote cluster. Called with a cluster of
+vault-operator.agentClusters or an instance of vault-operator.spokes.
+*/}}
+{{- define "vault-operator.jwtConfig" -}}
+{{- if .oidcDiscoveryUrl -}}
+# The keys the cluster's issuer publishes, fetched over HTTPS: Vault calls the
+# issuer, never the cluster's API server, and follows the provider's key
+# rotations.
+oidc_discovery_url: {{ .oidcDiscoveryUrl | quote }}
+{{- else -}}
+# Pinned keys: Vault calls nothing to validate a token.
+jwt_validation_pubkeys: {{ .publicKeys | toJson }}
+{{- end }}
+bound_issuer: {{ .issuer | quote }}
+{{- end -}}
+
+{{/*
 The instances of the spoke clusters (vault.externalConfig.spokeClusters) as a
 YAML list, each with its cluster's keys and, per app, the namespace, service
 account, policy name and rules of its role. These derive from this Vault's
@@ -117,6 +207,21 @@ tpl context> "auth" <the auth list>).
 {{- end -}}
 {{- $names := dict -}}
 {{- $out := list -}}
+{{- $agentLogins := dict -}}
+{{- $agents := include "vault-operator.agentClusters" . | fromYamlArray -}}
+{{- if .Values.vault.externalConfig.agentPrincipal.host -}}
+{{- $pki := .Values.vault.externalConfig.agentPrincipal.mount -}}
+{{- if hasKey $taken $pki -}}
+{{- fail (printf "vault.externalConfig.agentPrincipal.mount: %s is already %s" $pki (get $taken $pki)) -}}
+{{- end -}}
+{{- $_ := set $taken $pki "the CA of the agents" -}}
+{{- range $agents }}{{ $_ := set $agentLogins (printf "jwt-agent-%s" .name) .name }}{{ end -}}
+{{- end -}}
+{{- range $path, $_ := $authPaths -}}
+{{- with get $agentLogins $path -}}
+{{- fail (printf "agent cluster %s: %s is already an auth mount of vault.externalConfig.auth" . $path) -}}
+{{- end -}}
+{{- end -}}
 {{- range $cluster := .Values.vault.externalConfig.spokeClusters | default list -}}
 {{- $cname := $cluster.name | required "name is required for every entry in vault.externalConfig.spokeClusters" -}}
 {{- $discovery := $cluster.oidcDiscoveryUrl | default "" -}}
@@ -129,10 +234,10 @@ tpl context> "auth" <the auth list>).
 {{- end -}}
 {{- /* The namespaces each instance of this cluster binds: two instances never share one. */ -}}
 {{- $boundBy := dict -}}
-{{- if empty $cluster.instances -}}
-{{- fail (printf "instances is required for spoke cluster %s" $cname) -}}
+{{- if and (empty $cluster.instances) (not $cluster.agent) -}}
+{{- fail (printf "instances is required for spoke cluster %s, unless its Argo CD agent alone calls this Vault (agent: true)" $cname) -}}
 {{- end -}}
-{{- range $inst := $cluster.instances -}}
+{{- range $inst := $cluster.instances | default list -}}
 {{- $name := $inst.name | default "" | toString -}}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,53}[a-z0-9])?$" $name) -}}
 {{- fail (printf "spoke instance %q of cluster %s must be a lowercase DNS label of at most 55 characters, the instance's name" $name $cname) -}}
@@ -161,6 +266,9 @@ tpl context> "auth" <the auth list>).
 {{- $_ := set $taken $mount (printf "the mount of spoke instance %s" $name) -}}
 {{- if hasKey $authPaths (printf "jwt-%s" $name) -}}
 {{- fail (printf "spoke instance %s: jwt-%s is already an auth mount of vault.externalConfig.auth, whose roles would accept the cluster's tokens" $name $name) -}}
+{{- end -}}
+{{- with get $agentLogins (printf "jwt-%s" $name) -}}
+{{- fail (printf "spoke instance %s: jwt-%s is the login of cluster %s's agent" $name $name .) -}}
 {{- end -}}
 {{- if empty $inst.apps -}}
 {{- fail (printf "apps is required for spoke instance %s: a jwt mount with no roles breaks the configurer" $name) -}}

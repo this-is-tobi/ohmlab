@@ -5,7 +5,8 @@
 # from its issuer's discovery), and per app a read-only role bound to its own
 # namespace and a policy on its own mount only, both derived from this Vault's
 # kubernetes role and policies of that app. Renders that would hand a remote
-# cluster more fail.
+# cluster more fail. A cluster with an Argo CD agent also gets its certificate's
+# role and a login for it.
 #
 #   test-vault-spokes.sh
 #
@@ -278,6 +279,97 @@ refuse "a core role that lists no policy" "its kubernetes role lists no policy" 
   --values "$work/roles.yaml" --set-json "$(spoke "{\"name\":\"c\",$disco,\"instances\":[{\"name\":\"dev\",\"apps\":[\"nopolicy\"]}]}")"
 refuse "a jwt mount an auth entry here already uses" "jwt-taken is already an auth mount" \
   --values "$work/roles.yaml" --set-json "$(spoke "{\"name\":\"c\",$disco,\"instances\":[{\"name\":\"taken\",\"apps\":[{\"name\":\"two\",\"namespace\":\"t-a\"}]}]}")"
+
+# A cluster whose Argo CD agent calls this one (agent: true): a CA for the
+# agents, one role per cluster that issues its own name only, and a login of
+# its own, which can ask for that certificate and nothing else.
+cat >"$work/agents.yaml" <<'YAML'
+vault:
+  externalConfig:
+    agentPrincipal:
+      host: agents.example.com
+    spokeClusters:
+    - name: edge
+      agent: true
+      publicKeys:
+      - |
+        -----BEGIN PUBLIC KEY-----
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnotarealkey
+        -----END PUBLIC KEY-----
+    - name: edge-eu
+      agent: true
+      oidcDiscoveryUrl: https://oidc.example.com/id/edge-eu
+      instances:
+      - name: dev
+        apps: [gitea]
+    - name: old
+      publicKeys: [key]
+      instances:
+      - name: old
+        apps: [gitea]
+YAML
+got=$(config --values "$work/agents.yaml")
+[ -n "$got" ] || fail "the chart does not render with agent clusters: $(grep -m1 -i error "$work/err" | cut -c1-240)"
+pki='.secrets[] | select(.path == "pki-agents")'
+pkirole() { printf '%s | .configuration.roles[] | select(.name == "%s")' "$pki" "$1"; }
+check "one PKI mount for the agents" "[$pki] | length == 1 and .[0].type == \"pki\" and .[0].config.max_lease_ttl == \"87600h\"" "$got"
+# Without create_only the configurer fails at its second run.
+check "its CA is made once, by Vault, with a key that never leaves it" \
+  "[$pki | .configuration[\"root/generate\"][]] == [{\"name\":\"internal\",\"common_name\":\"argocd-agents\",\"issuer_name\":\"agents\",\"key_type\":\"ec\",\"key_bits\":256,\"ttl\":\"87600h\",\"create_only\":true}]" "$got"
+check "expired certificates are cleaned up" "$pki | .configuration.config[] | select(.name == \"auto-tidy\") | .enabled and .tidy_cert_store" "$got"
+check "a role per agent cluster, the principal's and the signing key's" \
+  "[$pki | .configuration.roles[].name] | sort == [\"edge\", \"edge-eu\", \"jwt\", \"principal\"]" "$got"
+for c in edge edge-eu; do
+  check "$c: a client certificate of that exact name, 14 days at most" \
+    "$(pkirole "$c") | .allowed_domains == [\"$c\"] and .allow_bare_domains and .cn_validations == [\"hostname\"] and .client_flag and .max_ttl == \"336h\" and .key_type == \"ec\" and .key_bits == 256
+      and ([.allow_subdomains, .allow_glob_domains, .allow_wildcard_certificates, .allow_localhost, .allow_ip_sans, .allow_any_name, .server_flag] | all(. == false))" "$got"
+  check "$c: its login asks for that certificate and nothing else" \
+    "[$(policy "argocd-agent-$c")] == [\"path \\\"pki-agents/issue/$c\\\" { capabilities = [\\\"create\\\", \\\"update\\\"] }\\n\"]" "$got"
+  check "$c: only the agent's own service account logs in" \
+    "[$(role "agent-$c" argocd-agent)] | length == 1 and .[0].role_type == \"jwt\" and .[0].bound_subject == \"system:serviceaccount:argocd-system:argocd-agent-vault\"
+      and .[0].bound_claims[\"/kubernetes.io/namespace\"] == \"argocd-system\" and .[0].bound_audiences == [\"vault\"] and .[0].token_policies == [\"argocd-agent-$c\"]" "$got"
+done
+check "the login checks tokens with the cluster's own keys" \
+  "[($(jwt agent-edge) | .config.jwt_validation_pubkeys | length), ($(jwt agent-edge-eu) | .config.oidc_discovery_url)] == [1, \"https://oidc.example.com/id/edge-eu\"]" "$got"
+check "the principal's certificate: server only, for its two names" \
+  "$(pkirole principal) | .allowed_domains == [\"agents.example.com\", \"argocd-agent-resource-proxy\"] and .server_flag and .client_flag == false and .max_ttl == \"2160h\" and .allow_ip_sans == false and .allow_localhost == false" "$got"
+check "the signing key's certificate serves nothing, and takes no cluster's name" \
+  "$(pkirole jwt) | .allow_any_name == false and .allowed_domains == [\"argocd-agent-jwt\"] and .allow_bare_domains and .allow_subdomains == false and .cn_validations == [\"hostname\"] and .key_type == \"rsa\" and .key_bits == 3072 and .server_flag == false and .client_flag == false and .max_ttl == \"8760h\"" "$got"
+check "the hub's principal may ask for its own certificates and each cluster Secret's" \
+  "[$(policy argocd-agent-principal) | scan(\"path \\\"([^\\\"]*)\\\"\") | .[0]] | sort == [\"pki-agents/issue/edge\", \"pki-agents/issue/edge-eu\", \"pki-agents/issue/jwt\", \"pki-agents/issue/principal\"]" "$got"
+check "with a service account of its own" \
+  '[.auth[] | select(.type == "kubernetes") | .roles[] | select(.name == "argocd-agent-principal")] | length == 1 and .[0].bound_service_account_names == ["argocd-agent-vault"] and .[0].bound_service_account_namespaces == ["argocd-system"] and .[0].audience == "vault" and .[0].policies == ["argocd-agent-principal"]' "$got"
+check "a cluster without an agent gets none of it" '[.auth[], .policies[] | .path // .name | tostring | select(test("agent-old|argocd-agent-old"))] | length == 0' "$got"
+check "the instances of an agent cluster keep their own read-only login" "[$(role dev gitea)] | length == 1" "$got"
+check "without the principal's host nothing of it renders" '[.secrets[]?, .policies[]?, (.auth[]? | .roles[]?) | .name // .path | tostring | select(test("agent"))] == []' "$base"
+# The principal needs its certificates, and argocd-server the principal, before
+# the first cluster is there.
+got=$(config --set vault.externalConfig.agentPrincipal.host=agents.example.com)
+check "with the host alone, the CA is ready for the principal" "[$pki | .configuration.roles[].name] | sort == [\"jwt\", \"principal\"]" "$got"
+check "and the principal may ask for its own certificates" \
+  "[([$(policy argocd-agent-principal) | scan(\"path \\\"([^\\\"]*)\\\"\") | .[0]] | sort), [.auth[] | .roles[]? | select(.name == \"argocd-agent-principal\") | .policies]] == [[\"pki-agents/issue/jwt\", \"pki-agents/issue/principal\"], [[\"argocd-agent-principal\"]]]" "$got"
+
+host="vault.externalConfig.agentPrincipal.host=agents.example.com"
+refuse "an agent cluster without the principal's host" "agentPrincipal.host is required" \
+  --set-json "$(spoke "{\"name\":\"edge\",\"agent\":true,$disco}")"
+for name in principal jwt; do
+  refuse "an agent cluster named $name" "$name is a role of the agents' CA" --set "$host" \
+    --set-json "$(spoke "{\"name\":\"$name\",\"agent\":true,$disco}")"
+done
+refuse "an agent cluster whose name is no DNS label" "must be a lowercase DNS label of at most 55 characters" --set "$host" \
+  --set-json "$(spoke "{\"name\":\"Edge.EU\",\"agent\":true,$disco}")"
+refuse "one agent cluster twice" "agent cluster edge is declared twice" --set "$host" \
+  --set-json "vault.externalConfig.spokeClusters=[{\"name\":\"edge\",\"agent\":true,$disco},{\"name\":\"edge\",\"agent\":true,$disco}]"
+refuse "an agent cluster with both kinds of keys" "needs exactly one of oidcDiscoveryUrl and publicKeys" --set "$host" \
+  --set-json "$(spoke "{\"name\":\"edge\",\"agent\":true,$keys,$disco}")"
+refuse "a cluster with neither an agent nor instances" "instances is required for spoke cluster c" \
+  --set-json "$(spoke "{\"name\":\"c\",$disco}")"
+refuse "an instance whose login is an agent's" "jwt-agent-edge is the login of cluster edge's agent" --set "$host" \
+  --set-json "$(spoke "{\"name\":\"edge\",\"agent\":true,$disco,\"instances\":[{\"name\":\"agent-edge\",\"apps\":[\"gitea\"]}]}")"
+refuse "an instance on the agents' mount" "mount pki-agents overlaps pki-agents, the CA of the agents" --set "$host" \
+  --set-json "$(spoke "{\"name\":\"edge\",\"agent\":true,$disco,\"instances\":[{\"name\":\"dev\",\"mount\":\"pki-agents\",\"apps\":[\"gitea\"]}]}")"
+refuse "a secrets engine already on the agents' mount" "pki-agents is already a secrets engine" --set "$host" \
+  --set-json 'vault.externalConfig.secrets=[{"path":"pki-agents","type":"pki"}]' --set-json "$(spoke "{\"name\":\"edge\",\"agent\":true,$disco}")"
 
 # The hub seeds the spoke instances' paths too. A seed's name drops the mount
 # only when it is one of this Vault's own, so two instances with one env do not
