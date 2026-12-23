@@ -47,6 +47,7 @@ The cases combine three mechanisms, each with a page of its own: [a remote Vault
 | --- | --- |
 | `check-app-projects.sh` | an Application whose project allows no destination of its cluster and namespace, and a root manager that reads its chart from a repository of instances alone |
 | `check-shared-clusters.sh` | two Applications on one cluster with one namespace, or one cluster-scoped object |
+| `check-agent-clusters.sh` | a cluster that goes through an agent (`destination.name`) and lacks an end: the hub does not declare it, no `argocd-agent` app runs there, its Vault login or certificate role is missing, or the hub would run another version than the agent it still has to update |
 | `check-vault-access.sh` | an app that cannot log in to its Vault (for a remote instance: the hub's, on its jwt mount) or read its secrets' paths |
 | `check-vault-seeds.sh` | a key an app reads that no seed of its Vault holds: the hub's, for a remote app |
 
