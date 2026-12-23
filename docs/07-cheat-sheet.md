@@ -66,6 +66,11 @@ ohmlab storage break-glass --context <context> --k3s-token-file ansible/inventor
 # what leaked. --dry-run prints the plan, and changes nothing.
 ohmlab rotate --exposed bundle --bundle <new file>
 
+# Install the agent of a remote cluster, or repair it, and end a cluster's
+# access. --dry-run prints what would be done, and changes no cluster.
+ohmlab cluster add <name> --cluster-context <context>
+ohmlab cluster remove <name>
+
 # Optional Sops helpers: decrypt every *.enc.yaml under argo-cd/ to
 # *.dec.yaml, or encrypt them back, never truncating a good file.
 ohmlab sops decrypt
@@ -100,6 +105,20 @@ An exception that allows nothing any more, such as one whose port speaks TLS now
 `ohmlab storage break-glass` prints the break-glass bundle of a cluster ([10-object-storage.md](10-object-storage.md#break-glass-bundle)) as YAML, to stdout or, with `--output`, to a new file only you can read. It reads `vault-operator-system/vault-unseal-keys` and every ConfigMap labelled `ohmlab.fr/replica=true` with the two Secrets it names, through the kubeconfig as kubectl does (`--kubeconfig`, `--context`). The k3s token comes from `--k3s-token-file`; a cluster that is not self-hosted k3s passes `--no-k3s`. A missing piece fails and names the object and key, never a value.
 
 `ohmlab sops decrypt` and `ohmlab sops encrypt`, for instances that commit Sops-encrypted manifests, convert every `*.enc.yaml` under the workspace's `argo-cd/` (`--dir` for another place) to `*.dec.yaml`, and back. sops writes to a hidden temporary file that replaces the target only once it succeeded, so a missing key never truncates a good file, and an empty `*.dec.yaml` is never encrypted. `.gitignore` must cover `*.dec.yaml`: a decrypted file that git does not ignore gets a warning.
+
+### Remote clusters
+
+`ohmlab cluster add <name> --cluster-context <context>` makes a cluster one the hub deploys to through an agent, which calls the hub with a certificate of its own. The name is the one Git gives the cluster everywhere: `clusters` in the hub's `ohmlab` values, `spokeClusters` in its `vault-operator` values, `destination.name` in the instances. The hub is the workspace's context (`contextName`, below) and its instance the only one that runs the `ohmlab` app, or `--instance`. The command:
+
+1. compares the instances repository with the cluster. It prints what is missing, file by file, the cluster's public keys filled in, and stops there: commit it, let the hub sync, run the command again. It edits no file. A cluster that signs with other keys than those Git pins is refused, so a wrong context cannot take another cluster's name.
+2. waits for the hub to have what Git declares, and refuses an agent of another version than the hub's principal.
+3. checks from a pod of the cluster that the principal and the hub's Vault answer.
+4. gets a certificate of one day from the hub's Vault with the cluster's own login, the one the Vault Secrets Operator uses there later, and installs the agent with `helm` (Helm 4): the chart and values of the instance's `argocd-agent` entry, or those of `--chart` and `--values`. An instance that keeps its values in another repository needs `--values`.
+5. waits for the agent, for the Applications the hub sends, and for the operator to take the certificate over: it renews it from then on.
+
+Run it again to repair a cluster: an agent that works is left as it is, and one whose certificate ran out or was blocked, or whose cluster was built again, gets a new one. Each wait ends after `--timeout` (15 minutes), and says what is missing.
+
+`ohmlab cluster remove <name>` ends a cluster's access. Deleting it from Git is not enough, as Vault's configuration only adds: the cluster would still log in and renew its certificate. The command deletes its login, role and policy from the hub's Vault, blocks every certificate Vault has issued to it, and prints what to delete from Git. It needs no access to the cluster and changes nothing there: what runs goes on running. While the hub still declares the cluster it cuts it off all the same, and exits non-zero: delete it from Git, let the hub sync, and run it once more. It asks for the cluster's name (`--yes` gives it).
 
 ### Replacing secrets after a leak
 
@@ -147,7 +166,7 @@ Run from an instance repository, the workstation commands take their settings fr
 | `instance` | `--instance` | | the only folder there with an `instance.yaml` and no leading `_` |
 | `inventory` | `--inventory` | `ANSIBLE_INVENTORY` | `ansible/inventory` |
 | `vaultPasswordFile` | `--vault-password-file` | `ANSIBLE_VAULT_PASSWORD_FILE` | `ansible/.vault_password` when it exists (`ohmlab kubeconfig`, `ohmlab provision` and `ohmlab rotate k3s-token` need one) |
-| `contextName` | `--name` (`ohmlab kubeconfig`), `--context` (`ohmlab bootstrap`, `ohmlab argocd password`, `ohmlab provision`) | `KUBE_CONTEXT_NAME` | `ohmlab` |
+| `contextName` | `--name` (`ohmlab kubeconfig`), `--context` (`ohmlab bootstrap`, `ohmlab argocd password`, `ohmlab provision`, `ohmlab cluster`) | `KUBE_CONTEXT_NAME` | `ohmlab` |
 
 ```yaml
 # ohmlab.yaml at the root of an instance repository

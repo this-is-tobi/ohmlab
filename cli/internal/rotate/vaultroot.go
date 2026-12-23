@@ -57,6 +57,13 @@ func vaultAsRoot(ctx context.Context, env Env) (*corev1.Secret, *vault.Client, f
 	return s, c, stop, nil
 }
 
+// Root connects to Vault with its root token, for the commands that are not a
+// rotation. It needs Kube and Vault alone.
+func Root(ctx context.Context, env Env) (*vault.Client, func(), error) {
+	_, c, stop, err := vaultAsRoot(ctx, env)
+	return c, stop, err
+}
+
 // hintStaged says how to get in when Vault cannot be asked while unseal keys
 // are staged: it may have switched to them, and bank-vaults would then try the
 // wrong ones for ever.

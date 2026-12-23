@@ -1,0 +1,163 @@
+package agents
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/dynamic"
+
+	"github.com/this-is-tobi/ohmlab/cli/internal/ui"
+	"github.com/this-is-tobi/ohmlab/cli/internal/vault"
+)
+
+// Remove ends a cluster's access to the hub: Vault's configuration only adds,
+// so a cluster deleted from Git still logs in and renews its certificate.
+type Remove struct {
+	Cluster string
+	Hub     End
+	// Repository tells what to delete from Git, nil when it cannot be read.
+	Repository *Repository
+	UI         *ui.UI
+	// Vault opens the hub's Vault with its root token.
+	Vault  func(ctx context.Context) (*vault.Client, func(), error)
+	DryRun bool
+	Now    func() time.Time
+}
+
+// Run ends the access. It changes nothing on the cluster, and is an error
+// while the hub still declares it: Vault would be given its login again.
+func (r Remove) Run(ctx context.Context) error {
+	declared, err := Declared(ctx, r.Hub.Dynamic)
+	if err != nil {
+		return err
+	}
+	hub, err := principalOf(ctx, r.Hub.Dynamic)
+	if err != nil {
+		return err
+	}
+	client, stop, err := r.Vault(ctx)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	login, policy := "jwt-agent-"+r.Cluster, "argocd-agent-"+r.Cluster
+
+	still := slices.ContainsFunc(declared, func(c Cluster) bool { return c.Name == r.Cluster })
+	if !still {
+		if known, err := r.inVault(ctx, client, hub.Mount, login); err != nil {
+			return err
+		} else if !known {
+			var names []string
+			for _, c := range declared {
+				names = append(names, c.Name)
+			}
+			return fmt.Errorf("the hub and its Vault know no cluster %s (the hub declares: %s)", r.Cluster, cmp.Or(strings.Join(names, ", "), "none"))
+		}
+	}
+
+	r.UI.Info("On the hub of context %s (%s), this ends the access of the cluster %s:", r.Hub.Context, r.Hub.Server, r.Cluster)
+	r.UI.Info("  delete its login %s, its role %s/roles/%s and its policy %s from Vault", login, hub.Mount, r.Cluster, policy)
+	r.UI.Info("  block every certificate Vault has issued to it")
+	r.UI.Info("Its agent is then refused. What runs on the cluster goes on running, and nothing is deleted there.")
+	r.git()
+	if r.DryRun {
+		return nil
+	}
+	ok, err := r.UI.ConfirmWord(fmt.Sprintf("Type %q to go on", r.Cluster), r.Cluster)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("stopped, nothing was changed")
+	}
+
+	// In this order: once all three are gone nothing more can be issued, and
+	// the list is whole.
+	step := r.UI.Step("Delete its login, role and policy")
+	err = client.DisableAuth(ctx, login)
+	if err == nil {
+		err = client.DeletePKIRole(ctx, hub.Mount, r.Cluster)
+	}
+	if err == nil {
+		err = client.DeletePolicy(ctx, policy)
+	}
+	if err := step.Done(err); err != nil {
+		return err
+	}
+	step = r.UI.Step("Block its certificates")
+	if err := step.Done(r.block(ctx, client, hub)); err != nil {
+		return err
+	}
+	if still {
+		return fmt.Errorf("%s is cut off, but the hub still declares it, and Vault would be given its login again: delete it from Git, let the hub sync, and run this again", r.Cluster)
+	}
+	r.UI.Info("%s has no access left.", r.Cluster)
+	return nil
+}
+
+// inVault reports whether Vault has something of a cluster the hub does not
+// declare.
+func (r Remove) inVault(ctx context.Context, client *vault.Client, mount, login string) (bool, error) {
+	if ok, err := client.HasAuth(ctx, login); ok || err != nil {
+		return ok, err
+	}
+	if ok, err := client.HasPKIRole(ctx, mount, r.Cluster); ok || err != nil {
+		return ok, err
+	}
+	certs, err := client.IssuedCertificates(ctx, mount)
+	return len(IssuedTo(certs, r.Cluster, r.Now())) > 0, err
+}
+
+func (r Remove) block(ctx context.Context, client *vault.Client, hub Cluster) error {
+	certs, err := client.IssuedCertificates(ctx, hub.Mount)
+	if err != nil {
+		return err
+	}
+	theirs := IssuedTo(certs, r.Cluster, r.Now())
+	if hub.Namespace == "" {
+		if len(theirs) > 0 {
+			r.UI.Warn("the hub runs no principal, so nothing is blocked: run this again before you turn agentPrincipal on")
+		}
+		return nil
+	}
+	return Block(ctx, r.Hub.Kube, hub.Namespace, r.Cluster, theirs)
+}
+
+func (r Remove) git() {
+	if r.Repository == nil {
+		r.UI.Info("Delete the cluster from Git too: clusters.%[1]s and the projects that name it in the hub's ohmlab values, its entry of spokeClusters in its vault-operator values, and its instances.", r.Cluster)
+		return
+	}
+	if mentions := r.Repository.Mentions(); len(mentions) > 0 {
+		r.UI.Info("To delete from Git:")
+		for _, m := range mentions {
+			r.UI.Info("  %s", m)
+		}
+	}
+}
+
+// principalOf is where the hub's principal runs and the engine that signs for
+// it. Without one the namespace is empty and the engine the chart's default.
+func principalOf(ctx context.Context, dyn dynamic.Interface) (Cluster, error) {
+	all, err := dyn.Resource(pkiSecrets).List(ctx, metav1.ListOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return Cluster{}, fmt.Errorf("list the VaultPKISecrets: %w", err)
+	}
+	if err == nil {
+		for _, o := range all.Items {
+			if o.GetName() == principalName+"-tls" {
+				mount, _, _ := unstructured.NestedString(o.Object, "spec", "mount")
+				return Cluster{Namespace: o.GetNamespace(), Secret: o.GetName(), Mount: mount}, nil
+			}
+		}
+	}
+	return Cluster{Mount: "pki-agents"}, nil
+}

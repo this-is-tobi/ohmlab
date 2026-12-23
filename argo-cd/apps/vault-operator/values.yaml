@@ -158,10 +158,7 @@ vault:
     #   # optional. The name is the certificate's: a DNS label.
     #   # This configuration only adds. A cluster you remove from here still logs
     #   # in, renews its certificate and is let in by the hub, until you run
-    #   #   vault auth disable jwt-agent-<name>
-    #   #   vault delete pki-agents/roles/<name>
-    #   #   vault policy delete argocd-agent-<name>
-    #   # Its last certificate then runs out within two weeks.
+    #   # `ohmlab cluster remove <name>`.
     #   agent: false
     #   # `iss` of that cluster's tokens. Default: oidcDiscoveryUrl, else
     #   # https://kubernetes.default.svc.cluster.local, the value k3s gives
