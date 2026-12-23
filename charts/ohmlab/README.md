@@ -105,6 +105,8 @@ A Helm chart to deploy ohmlab.
 | argo-cd.repoServer.autoscaling.minReplicas | int | `2` |  |
 | argo-cd.repoServer.autoscaling.targetCPUUtilizationPercentage | int | `75` |  |
 | argo-cd.repoServer.autoscaling.targetMemoryUtilizationPercentage | int | `75` |  |
+| argo-cd.repoServer.livenessProbe.periodSeconds | int | `30` |  |
+| argo-cd.repoServer.livenessProbe.timeoutSeconds | int | `5` |  |
 | argo-cd.repoServer.metrics.enabled | bool | `true` |  |
 | argo-cd.repoServer.metrics.serviceMonitor.enabled | bool | `true` |  |
 | argo-cd.repoServer.replicas | int | `2` |  |
@@ -118,6 +120,8 @@ A Helm chart to deploy ohmlab.
 | argo-cd.server.autoscaling.targetCPUUtilizationPercentage | int | `75` |  |
 | argo-cd.server.autoscaling.targetMemoryUtilizationPercentage | int | `75` |  |
 | argo-cd.server.ingress.enabled | bool | `false` |  |
+| argo-cd.server.livenessProbe.periodSeconds | int | `30` |  |
+| argo-cd.server.livenessProbe.timeoutSeconds | int | `5` |  |
 | argo-cd.server.metrics.enabled | bool | `true` |  |
 | argo-cd.server.metrics.serviceMonitor.enabled | bool | `true` |  |
 | argo-cd.server.replicas | int | `2` |  |
