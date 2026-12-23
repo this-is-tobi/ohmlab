@@ -5,22 +5,123 @@ rootManager:
     # this repository holds the instances alone.
     sources: oci://ghcr.io/this-is-tobi/ohmlab/catalog
     values: https://git.example.org/platform-team/instances.git
-  sourcesRevision: 0.16.0
+  sourcesRevision: 0.32.0
   targetRevision: main
-# The remote clusters this Argo CD deploys to. VSO writes each one's cluster
-# Secret from the bearer token and CA of a service account there, seeded
-# empty on this app's Vault path and set by hand.
+# The remote clusters this Argo CD deploys to. Each runs an agent that calls
+# the principal, so this cluster holds no credential of theirs.
 clusters:
   nonprod:
-    server: https://nonprod.example.com:6443
+    agent: true
   prod:
-    server: https://prod.example.com:6443
+    agent: true
+agentPrincipal:
+  enabled: true
+  host: agents.platform.example.com
+  # An address of its own: the agents' certificates must reach the principal, and
+  # a Gateway listener would end TLS before it.
+  service:
+    type: LoadBalancer
 vso:
   enabled: true
   vaultAuth:
     default:
       login:
         role: argo-cd-core
+  # The remote clusters read their apps' values from this repository themselves:
+  # one repository Secret per project, which the principal sends to the
+  # project's cluster. The password is seeded empty on this app's Vault path and
+  # set by hand: a token that can only read this repository.
+  vaultStaticSecrets:
+    nonprod-core:
+      vaultAuthRef: ohmlab-vso-default
+      refreshAfter: 5m
+      hmacSecretData: true
+      destination:
+        name: repo-nonprod-core
+        labels:
+          argocd.argoproj.io/secret-type: repository
+          argocd-agent: "true"
+        transformation:
+          excludeRaw: true
+          excludes: [".*"]
+          templates:
+            type: {text: git}
+            url: {text: "https://git.example.org/platform-team/instances.git"}
+            project: {text: nonprod-core}
+            username: {text: '{{ get .Secrets "repositories" | default dict | dig "instances" "username" "" }}'}
+            password: {text: '{{ get .Secrets "repositories" | default dict | dig "instances" "password" "" }}'}
+    dev-tenant:
+      vaultAuthRef: ohmlab-vso-default
+      refreshAfter: 5m
+      hmacSecretData: true
+      destination:
+        name: repo-dev-tenant
+        labels:
+          argocd.argoproj.io/secret-type: repository
+          argocd-agent: "true"
+        transformation:
+          excludeRaw: true
+          excludes: [".*"]
+          templates:
+            type: {text: git}
+            url: {text: "https://git.example.org/platform-team/instances.git"}
+            project: {text: dev-tenant}
+            username: {text: '{{ get .Secrets "repositories" | default dict | dig "instances" "username" "" }}'}
+            password: {text: '{{ get .Secrets "repositories" | default dict | dig "instances" "password" "" }}'}
+    preprod-tenant:
+      vaultAuthRef: ohmlab-vso-default
+      refreshAfter: 5m
+      hmacSecretData: true
+      destination:
+        name: repo-preprod-tenant
+        labels:
+          argocd.argoproj.io/secret-type: repository
+          argocd-agent: "true"
+        transformation:
+          excludeRaw: true
+          excludes: [".*"]
+          templates:
+            type: {text: git}
+            url: {text: "https://git.example.org/platform-team/instances.git"}
+            project: {text: preprod-tenant}
+            username: {text: '{{ get .Secrets "repositories" | default dict | dig "instances" "username" "" }}'}
+            password: {text: '{{ get .Secrets "repositories" | default dict | dig "instances" "password" "" }}'}
+    prod-core:
+      vaultAuthRef: ohmlab-vso-default
+      refreshAfter: 5m
+      hmacSecretData: true
+      destination:
+        name: repo-prod-core
+        labels:
+          argocd.argoproj.io/secret-type: repository
+          argocd-agent: "true"
+        transformation:
+          excludeRaw: true
+          excludes: [".*"]
+          templates:
+            type: {text: git}
+            url: {text: "https://git.example.org/platform-team/instances.git"}
+            project: {text: prod-core}
+            username: {text: '{{ get .Secrets "repositories" | default dict | dig "instances" "username" "" }}'}
+            password: {text: '{{ get .Secrets "repositories" | default dict | dig "instances" "password" "" }}'}
+    prod-tenant:
+      vaultAuthRef: ohmlab-vso-default
+      refreshAfter: 5m
+      hmacSecretData: true
+      destination:
+        name: repo-prod-tenant
+        labels:
+          argocd.argoproj.io/secret-type: repository
+          argocd-agent: "true"
+        transformation:
+          excludeRaw: true
+          excludes: [".*"]
+          templates:
+            type: {text: git}
+            url: {text: "https://git.example.org/platform-team/instances.git"}
+            project: {text: prod-tenant}
+            username: {text: '{{ get .Secrets "repositories" | default dict | dig "instances" "username" "" }}'}
+            password: {text: '{{ get .Secrets "repositories" | default dict | dig "instances" "password" "" }}'}
 projects:
   core:
     enabled: true
@@ -39,35 +140,35 @@ projects:
     inherit: core
     name: nonprod-core
     destinations:
-      - server: https://nonprod.example.com:6443
+      - name: nonprod
         namespace: "*"
   dev-tenant:
     enabled: true
     inherit: tenant
     name: dev-tenant
     destinations:
-      - server: https://nonprod.example.com:6443
+      - name: nonprod
         namespace: "dev-*"
   preprod-tenant:
     enabled: true
     inherit: tenant
     name: preprod-tenant
     destinations:
-      - server: https://nonprod.example.com:6443
+      - name: nonprod
         namespace: "preprod-*"
   prod-core:
     enabled: true
     inherit: core
     name: prod-core
     destinations:
-      - server: https://prod.example.com:6443
+      - name: prod
         namespace: "*"
   prod-tenant:
     enabled: true
     inherit: tenant
     name: prod-tenant
     destinations:
-      - server: https://prod.example.com:6443
+      - name: prod
         namespace: "*"
 argo-cd:
   enabled: true
@@ -80,6 +181,9 @@ argo-cd:
   # argocd-server serves TLS itself, with a certificate of the DNS-01 issuer,
   # which the route's BackendTLSPolicy checks.
   server:
+    # It reads the remote clusters' state through the principal.
+    extraArgs:
+      - --redis=argocd-agent-redis-proxy:6379
     certificate:
       enabled: true
       domain: gitops.platform.example.com

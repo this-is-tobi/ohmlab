@@ -25,10 +25,15 @@ vault:
     raft:
       storageClass: ""
   externalConfig:
+    # The certificates of the remote clusters' agents, and of the principal they
+    # call: the ohmlab values' agentPrincipal.host.
+    agentPrincipal:
+      host: agents.platform.example.com
     # One jwt mount and one KV mount per remote instance. Vault fetches each
     # managed cluster's keys from its issuer, at its provider.
     spokeClusters:
     - name: nonprod
+      agent: true
       oidcDiscoveryUrl: https://oidc.example.org/id/nonprod
       instances:
       - name: nonprod
@@ -40,6 +45,7 @@ vault:
         namespacePrefix: preprod-
         apps: [gitea, mattermost, rustfs, vaultwarden, {name: keycloak, namespace: preprod-keycloak}]
     - name: prod
+      agent: true
       oidcDiscoveryUrl: https://oidc.example.org/id/prod
       instances:
       - name: prod
@@ -51,13 +57,11 @@ ohmlab:
     seeds:
       enabled: true
     secrets:
-    # The core Argo CD's credentials for each remote cluster: a service
-    # account's bearer token and the cluster's CA there, set by hand.
+    # What the remote clusters read this repository with, set by hand.
     - path: ohmlab/platforms/production/core/argo-cd
       data:
-        clusters:
-          nonprod: {bearerToken: "", caData: ""}
-          prod: {bearerToken: "", caData: ""}
+        repositories:
+          instances: {username: "", password: ""}
     # The hub's own apps, on the system mount: its Keycloak, with the clients
     # of the system realm, and Grafana, whose client secret is Keycloak's.
     - path: ohmlab/platforms/production/core/keycloak

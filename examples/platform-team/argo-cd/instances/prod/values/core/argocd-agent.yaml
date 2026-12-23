@@ -1,0 +1,8 @@
+# This cluster's side of the core Argo CD: `ohmlab cluster add prod` installs
+# it, then it manages itself.
+agent:
+  cluster: prod
+  principal:
+    host: agents.platform.example.com
+hubVault:
+  address: https://vault.platform.example.com

@@ -4,6 +4,10 @@ apps:
   enabled: "true"
   namespace: vault-operator-system
   syncWave: 10
+- app: argocd-agent
+  enabled: "true"
+  namespace: argocd-system
+  syncWave: 11
 - app: cert-manager
   enabled: "true"
   syncWave: 10

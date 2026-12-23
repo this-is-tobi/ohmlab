@@ -29,7 +29,7 @@ jobs:
         "bootstrap": ["cli/*", "charts/ohmlab/*", "argo-cd/instances/_example/*", "examples/platform-team/*", "scripts/ci/e2e-bootstrap*"],
         "agent": ["charts/ohmlab/*", "argo-cd/apps/argocd-agent/*", "argo-cd/apps/instance-manager/*", "argo-cd/apps/vault-operator/*", "cli/cmd/cluster*", "cli/cmd/rotate*", "cli/internal/agents/*", "cli/internal/vault*", "cli/internal/rotate/agentcertificates*", "scripts/ci/e2e-argocd-agent*"],
         "ansible": ["ansible/*", "scripts/ci/test-k3s-token-rotation*"],
-        "shell": ["run.sh", "scripts/*"],
+        "shell": ["run.sh", "scripts/*", "examples/service-provider/push-values.sh"],
         "sonarqube": ["argo-cd/apps/sonarqube/*"],
         "examples": ["examples/*"],
         "docs": ["docs/*", "README.md", "examples/*", "scripts/ci/check-doc-links*", "scripts/ci/check-alert-runbooks*"],
@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Run shellcheck
-        run: shellcheck -S warning run.sh scripts/*.sh scripts/ci/*.sh scripts/lib/*.sh
+        run: shellcheck -S warning run.sh scripts/*.sh scripts/ci/*.sh scripts/lib/*.sh examples/*/*.sh
       - name: Test the dashboard coverage tool
         run: scripts/dashboard-coverage.test.sh
       - name: Test the bootstrap chart resolver

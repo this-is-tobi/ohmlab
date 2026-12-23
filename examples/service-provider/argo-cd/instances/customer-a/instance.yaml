@@ -3,13 +3,15 @@ instance:
   name: customer-a
   env: production
 destination:
-  server: https://customer-a.example.net:6443
+  name: customer-a
 repoURL: https://git.example.org/provider/instances.git
+# A copy of this instance's values/, which the customer's cluster can read.
+valuesRepoURL: https://git.example.org/provider/customer-a.git
 targetRevision: main
 catalogs:
   release:
     repoURL: oci://ghcr.io/this-is-tobi/ohmlab/catalog
-    version: 0.16.0
+    version: 0.32.0
 defaultCatalog: release
 vault:
   hub: provider
