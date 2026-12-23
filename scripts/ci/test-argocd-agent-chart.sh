@@ -135,6 +135,15 @@ expect "nobody calls the agent but Prometheus" on 'one("NetworkPolicy"; "argocd-
 render open -f "$work/on.yaml" --set argo-cd.global.networkPolicy.create=false
 expect "a Redis without a policy gets none (one would cut everyone else off)" open '[.[] | select(.kind == "NetworkPolicy" and (.metadata.name | contains("redis")))] | length' 0
 
+expect "without the Prometheus Operator, no monitor and no rule" on '[.[] | select(.apiVersion | startswith("monitoring.coreos.com"))] | length' 0
+render watched -f "$work/on.yaml" --api-versions monitoring.coreos.com/v1
+expect "Prometheus reads the agent's metrics" watched '
+  one("ServiceMonitor"; "argocd-agent-agent").spec as $m
+  | [.[] | select(.kind == "Service") | select(.metadata.labels as $l | $m.selector.matchLabels | to_entries | all(.[]; $l[.key] == .value))
+     | select(any(.spec.ports[]; .name == $m.endpoints[0].port)) | .metadata.name] | join(",")' argocd-agent-agent-metrics
+render byhand -f "$work/on.yaml" --api-versions monitoring.coreos.com/v1 --set certificates.enabled=false
+expect "no alert on a certificate placed by hand, which VSO knows nothing of" byhand '[one("PrometheusRule"; "argocd-agent-agent").spec.groups[0].rules[].alert] | join(",")' ArgocdAgentHubUnreachable
+
 refuses "no cluster" "agent.cluster" -f "$work/on.yaml" --set agent.cluster=
 refuses "no principal" "agent.principal.host" -f "$work/on.yaml" --set agent.principal.host=
 refuses "no Vault to ask" "hubVault.address" -f "$work/on.yaml" --set hubVault.address=

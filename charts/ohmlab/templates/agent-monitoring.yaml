@@ -1,0 +1,18 @@
+{{- /* Only where the Prometheus Operator CRDs exist: Argo CD refuses a whole sync over one unknown kind, and renders again once they appear. */}}
+{{- if and .Values.agentPrincipal.enabled .Values.vso.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1") }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd-agent-principal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+spec:
+  # Of the principal's Services, one has a port of that name.
+  selector:
+    matchLabels:
+      {{- include "ohmlab.agentPrincipalLabels" . | nindent 6 }}
+  endpoints:
+  - port: metrics
+    interval: 30s
+{{- end }}

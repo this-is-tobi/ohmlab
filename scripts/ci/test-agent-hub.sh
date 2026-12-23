@@ -160,6 +160,18 @@ expect "or a load balancer of its own" balanced 'one("Service"; "argocd-agent-pr
 render bootstrap -f "$work/on.yaml" --set vso.enabled=false
 expect "before VSO: nothing of the agents, not even a Service: argocd-server would keep the connections it opens to it" bootstrap '[.[] | select(.metadata.name | contains("agent"))] | length' 0
 
+expect "without the Prometheus Operator, no monitor and no rule" on '[.[] | select(.apiVersion | startswith("monitoring.coreos.com")) | select(.metadata.name | contains("agent"))] | length' 0
+render watched -f "$work/on.yaml" --api-versions monitoring.coreos.com/v1 --set-json 'clusters={"edge":{"agent":true},"prod":{"agent":true},"old":{"server":"https://old.example.com:6443"}}'
+expect "Prometheus reads the metrics Service, and no other of the principal's" watched '
+  one("ServiceMonitor"; "argocd-agent-principal").spec as $m
+  | [.[] | select(.kind == "Service") | select(.metadata.labels as $l | $m.selector.matchLabels | to_entries | all(.[]; $l[.key] == .value))
+     | select(any(.spec.ports[]; .name == $m.endpoints[0].port)) | .metadata.name] | join(",")' argocd-agent-principal-metrics
+expect "it expects the clusters that go through an agent" watched 'one("PrometheusRule"; "argocd-agent-principal").spec.groups[0].rules[] | select(.alert == "ArgocdAgentsAway") | .expr | test("< 2$")' true
+render lonely -f "$work/on.yaml" --api-versions monitoring.coreos.com/v1
+expect "without one, it expects none" lonely '[one("PrometheusRule"; "argocd-agent-principal").spec.groups[0].rules[].alert] | sort | join(",")' ArgocdAgentCertificateNotRenewed,ArgocdAgentPrincipalDown,ArgocdAgentVaultLoginFailing
+render unwatched --api-versions monitoring.coreos.com/v1
+expect "nor anything while the part is off" unwatched '[.[] | select(.metadata.name | contains("agent"))] | length' 0
+
 refuses "no host" "agentPrincipal.host" -f "$work/on.yaml" --set agentPrincipal.host=
 refuses "argocd-server not on the principal's Redis" "--redis=argocd-agent-redis-proxy:6379" -f "$work/on.yaml" --set-json 'argo-cd.server.extraArgs=[]'
 refuses "that is checked before VSO too" "--redis=argocd-agent-redis-proxy:6379" -f "$work/on.yaml" --set vso.enabled=false --set-json 'argo-cd.server.extraArgs=["--other"]'

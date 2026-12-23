@@ -1,0 +1,10 @@
+# Values for scripts/ci/test-prometheus-rules.sh: the chart has no rule until
+# the hub's side of argocd-agent is on. Nothing here is deployed.
+global: {ohmlab: {vault: {mount: ohmlab, pathPrefix: platforms/test/core/argo-cd}}}
+vso: {enabled: true}
+agentPrincipal: {enabled: true, host: agents.example.com}
+clusters:
+  edge: {agent: true}
+  prod: {agent: true}
+  old: {server: https://old.example.com:6443}
+argo-cd: {server: {extraArgs: [--redis=argocd-agent-redis-proxy:6379]}}

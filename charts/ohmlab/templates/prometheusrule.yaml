@@ -1,0 +1,75 @@
+{{- /* Only where the Prometheus Operator CRDs exist, as the ServiceMonitor. */}}
+{{- if and .Values.agentPrincipal.enabled .Values.vso.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1") }}
+{{- $ns := .Release.Namespace }}
+{{- $agents := list }}
+{{- range $name, $cluster := .Values.clusters }}
+{{- if ($cluster | default dict).agent }}{{ $agents = append $agents $name }}{{ end }}
+{{- end }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: argocd-agent-principal
+  namespace: {{ $ns }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+spec:
+  groups:
+  - name: argocd-agent-principal
+    rules:
+    - alert: ArgocdAgentPrincipalDown
+      expr: max by (namespace) (up{namespace={{ $ns | quote }}, service="argocd-agent-principal-metrics"}) != 1 or absent(up{namespace={{ $ns | quote }}, service="argocd-agent-principal-metrics"})
+      for: 10m
+      labels:
+        severity: critical
+      annotations:
+        summary: No remote cluster can reach the hub
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagentprincipaldown
+        description: >-
+          The principal does not run in {{ $ns }}. The remote clusters keep
+          running and get no change, and the hub's UI shows no resource tree,
+          of any application, until it is back.
+    {{- with $agents }}
+    - alert: ArgocdAgentsAway
+      # Without a principal there is no count, and the alert above.
+      expr: max by (namespace) (argocd_principal_connected_agents{namespace={{ $ns | quote }}}) < {{ len . }}
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: A remote cluster has not reached the hub for 15 minutes
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagentsaway
+        description: >-
+          {{ "{{" }} $value {{ "}}" }} of the {{ len . }} agents this hub expects
+          ({{ . | sortAlpha | join ", " }}) are connected. The cluster that is
+          away keeps running and repairing itself, and gets no change until it
+          is back.
+    {{- end }}
+    - alert: ArgocdAgentCertificateNotRenewed
+      # VSO's own metric: the namespace it speaks of is not the one it runs in.
+      expr: label_replace(min by (name) (controller_resource_status{controller="vaultpkisecret", exported_namespace={{ $ns | quote }}, name=~"argocd-agent-.+|cluster-.+"}), "namespace", {{ $ns | quote }}, "", "") == 0
+      for: 1h
+      labels:
+        severity: warning
+      annotations:
+        summary: Vault has not given a certificate of the remote clusters for an hour
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagentcertificatenotrenewed
+        description: >-
+          The certificate {{ "{{" }} $labels.name {{ "}}" }} in {{ $ns }} works
+          until it runs out, and is not renewed. Its reason is in the status of
+          the VaultPKISecret.
+    # Without a login VSO says nothing of the certificate, whose status stays the
+    # last one.
+    - alert: ArgocdAgentVaultLoginFailing
+      expr: label_replace(sum by (vault_connection) (increase(vso_client_operations_errors_total{operation="login", vault_connection=~".+/default"}[15m])), "namespace", {{ $ns | quote }}, "", "") > 0
+      for: 1h
+      labels:
+        severity: warning
+      annotations:
+        summary: VSO has not been able to log in to Vault for an hour
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagentvaultloginfailing
+        description: >-
+          Some logins of the Vault Secrets Operator to
+          {{ "{{" }} $labels.vault_connection {{ "}}" }} fail, and its log names
+          them. If one is argocd-agent-principal, the certificates of the remote
+          clusters work until they run out, and are not renewed.
+{{- end }}

@@ -1,0 +1,56 @@
+{{- /* Only where the Prometheus Operator CRDs exist, as the ServiceMonitor. */}}
+{{- if .Capabilities.APIVersions.Has "monitoring.coreos.com/v1" }}
+{{- $ns := .Release.Namespace }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: argocd-agent-agent
+  namespace: {{ $ns }}
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+spec:
+  groups:
+  - name: argocd-agent-agent
+    rules:
+    - alert: ArgocdAgentHubUnreachable
+      expr: max by (namespace) (argocd_agent_connection_status{namespace={{ $ns | quote }}}) != 1 or absent(argocd_agent_connection_status{namespace={{ $ns | quote }}})
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: This cluster has not reached its hub for 15 minutes
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagenthubunreachable
+        description: >-
+          The agent of {{ .Values.agent.cluster }} in {{ $ns }} is not connected
+          to {{ .Values.agent.principal.host }}. This cluster keeps running and
+          repairing itself, and gets no change until it is.
+    {{- if .Values.certificates.enabled }}
+    - alert: ArgocdAgentCertificateNotRenewed
+      # VSO's own metric: the namespace it speaks of is not the one it runs in.
+      expr: label_replace(min by (name) (controller_resource_status{controller="vaultpkisecret", exported_namespace={{ $ns | quote }}, name="argocd-agent-client-tls"}), "namespace", {{ $ns | quote }}, "", "") == 0
+      for: 1h
+      labels:
+        severity: warning
+      annotations:
+        summary: The hub's Vault has not given this cluster a certificate for an hour
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagentcertificatenotrenewed
+        description: >-
+          The certificate {{ "{{" }} $labels.name {{ "}}" }} in {{ $ns }} works
+          until it runs out, and is not renewed: the hub then refuses the agent.
+          Its reason is in the status of the VaultPKISecret.
+    # Without a login VSO says nothing of the certificate, whose status stays the
+    # last one.
+    - alert: ArgocdAgentVaultLoginFailing
+      expr: label_replace(sum by (vault_connection) (increase(vso_client_operations_errors_total{operation="login", vault_connection="{{ $ns }}/argocd-agent-hub"}[15m])), "namespace", {{ $ns | quote }}, "", "") > 0
+      for: 1h
+      labels:
+        severity: warning
+      annotations:
+        summary: This cluster has not been able to log in to the hub's Vault for an hour
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagentvaultloginfailing
+        description: >-
+          The agent's certificate works until it runs out, and is not renewed:
+          the hub then refuses the agent. The log of the Vault Secrets Operator
+          says why.
+    {{- end }}
+{{- end }}

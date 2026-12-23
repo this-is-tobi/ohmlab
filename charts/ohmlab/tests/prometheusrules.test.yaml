@@ -1,0 +1,124 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+# One of the two clusters that go through an agent is away; `old` has none.
+- interval: 1m
+  input_series:
+  - series: 'argocd_principal_connected_agents{namespace="test", pod="argocd-agent-principal-a"}'
+    values: '2x5 1x30'
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: ArgocdAgentsAway
+    exp_alerts: []
+  - eval_time: 25m
+    alertname: ArgocdAgentsAway
+    exp_alerts:
+    - exp_labels: {severity: warning, namespace: test}
+      exp_annotations:
+        summary: A remote cluster has not reached the hub for 15 minutes
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagentsaway
+        description: "1 of the 2 agents this hub expects (edge, prod) are connected. The cluster that is away keeps running and repairing itself, and gets no change until it is back."
+# All there, then the hour a principal takes to be updated: a restart is short.
+- interval: 1m
+  input_series:
+  - series: 'argocd_principal_connected_agents{namespace="test", pod="argocd-agent-principal-a"}'
+    values: '2x10 _x20'
+  - series: 'argocd_principal_connected_agents{namespace="test", pod="argocd-agent-principal-b"}'
+    values: '_x10 0x2 2x20'
+  alert_rule_test:
+  - eval_time: 30m
+    alertname: ArgocdAgentsAway
+    exp_alerts: []
+# The principal is gone: one alert, not one more for every agent.
+- interval: 1m
+  input_series:
+  - series: 'up{namespace="test", service="argocd-agent-principal-metrics"}'
+    values: '1x3 _x30'
+  - series: 'argocd_principal_connected_agents{namespace="test"}'
+    values: '2x3 _x30'
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: ArgocdAgentPrincipalDown
+    exp_alerts: []
+  - eval_time: 25m
+    alertname: ArgocdAgentPrincipalDown
+    exp_alerts:
+    - exp_labels: {severity: critical, namespace: test, service: argocd-agent-principal-metrics}
+      exp_annotations: &down
+        summary: No remote cluster can reach the hub
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagentprincipaldown
+        description: "The principal does not run in test. The remote clusters keep running and get no change, and the hub's UI shows no resource tree, of any application, until it is back."
+  - eval_time: 25m
+    alertname: ArgocdAgentsAway
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: 'up{namespace="test", service="argocd-agent-principal-metrics"}'
+    values: '0x30'
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: ArgocdAgentPrincipalDown
+    exp_alerts:
+    - exp_labels: {severity: critical, namespace: test}
+      exp_annotations: *down
+- interval: 1m
+  input_series:
+  - series: 'up{namespace="test", service="argocd-agent-principal-metrics"}'
+    values: '1x30'
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: ArgocdAgentPrincipalDown
+    exp_alerts: []
+# Vault refuses one certificate, while others and other objects are none of its
+# business.
+- interval: 1m
+  input_series:
+  - series: 'controller_resource_status{controller="vaultpkisecret", exported_namespace="test", name="cluster-edge"}'
+    values: '1x5 0x90'
+  - series: 'controller_resource_status{controller="vaultpkisecret", exported_namespace="test", name="argocd-agent-principal-tls"}'
+    values: '1x95'
+  - series: 'controller_resource_status{controller="vaultpkisecret", exported_namespace="other", name="cluster-edge"}'
+    values: '0x95'
+  - series: 'controller_resource_status{controller="vaultauth", exported_namespace="test", name="default"}'
+    values: '0x95'
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: ArgocdAgentCertificateNotRenewed
+    exp_alerts: []
+  - eval_time: 70m
+    alertname: ArgocdAgentCertificateNotRenewed
+    exp_alerts:
+    - exp_labels: {severity: warning, namespace: test, name: cluster-edge}
+      exp_annotations:
+        summary: Vault has not given a certificate of the remote clusters for an hour
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagentcertificatenotrenewed
+        description: "The certificate cluster-edge in test works until it runs out, and is not renewed. Its reason is in the status of the VaultPKISecret."
+# VSO cannot log in: it says nothing of the certificate itself, whose status
+# stays the last one, or is absent when VSO has started again.
+- interval: 1m
+  input_series:
+  - series: 'vso_client_operations_errors_total{operation="login", vault_connection="vault-operator-system/default", namespace="vault-operator-system", pod="a"}'
+    values: '0x5 1+1x95'
+  - series: 'vso_client_operations_errors_total{operation="login", vault_connection="other/other", namespace="vault-operator-system", pod="a"}'
+    values: '0+1x100'
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: ArgocdAgentVaultLoginFailing
+    exp_alerts: []
+  - eval_time: 80m
+    alertname: ArgocdAgentVaultLoginFailing
+    exp_alerts:
+    - exp_labels: {severity: warning, namespace: test, vault_connection: vault-operator-system/default}
+      exp_annotations:
+        summary: VSO has not been able to log in to Vault for an hour
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagentvaultloginfailing
+        description: "Some logins of the Vault Secrets Operator to vault-operator-system/default fail, and its log names them. If one is argocd-agent-principal, the certificates of the remote clusters work until they run out, and are not renewed."
+# A login that failed once, as when Vault restarts.
+- interval: 1m
+  input_series:
+  - series: 'vso_client_operations_errors_total{operation="login", vault_connection="vault-operator-system/default", namespace="vault-operator-system", pod="a"}'
+    values: '0x5 3x95'
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: ArgocdAgentVaultLoginFailing
+    exp_alerts: []
