@@ -263,7 +263,7 @@ A Helm chart to deploy ohmlab.
 | rootManager.sourcesRevision | string | `""` | Revision of `sources` alone: a git revision, or the exact version of an `oci://` bundle (required then). Defaults to `targetRevision`. |
 | rootManager.targetRevision | string | `"main"` | Git revision (branch, tag, commit) of the `values` repository, and of `sources` when `sourcesRevision` is empty. |
 | vso.enabled | bool | `false` | Enable VSO integration. Set to true in instance values AFTER vault-operator is deployed so VaultStaticSecret CRDs are available. |
-| vso.extraObjects | list | `[]` |  |
+| vso.extraObjects | list | `[{"apiVersion":"v1","kind":"ServiceAccount","metadata":{"name":"vso"}}]` | The account VSO logs in to Vault as, and anything else to render with it. |
 | vso.vaultAuth.default.login.audiences | list | `["vault"]` | The audience of the token VSO logs in with: a token meant for Vault, not a Kubernetes API credential. The Vault role can require it. |
 | vso.vaultAuth.default.login.role | string | `""` |  |
 | vso.vaultAuth.default.login.serviceAccount | string | `"vso"` |  |

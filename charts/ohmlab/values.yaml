@@ -339,7 +339,12 @@ vso:
   # -- Enable VSO integration. Set to true in instance values AFTER vault-operator
   # is deployed so VaultStaticSecret CRDs are available.
   enabled: false
-  extraObjects: []
+  # -- The account VSO logs in to Vault as, and anything else to render with it.
+  extraObjects:
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: vso
   # -- How every VaultAuth logs in: the method and mount the instance's manager
   # gives (global.ohmlab.vault.auth, jwt for an instance that reads another
   # instance's Vault), else kubernetes.
