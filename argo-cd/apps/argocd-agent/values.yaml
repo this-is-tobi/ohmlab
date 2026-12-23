@@ -110,6 +110,8 @@ argo-cd:
     keep: true
   configs:
     cm:
+      # No UI here, so no address of one.
+      url: ""
       # Health is computed here and shown on the hub: keep these rules the
       # hub's (charts/ohmlab).
       resource.customizations: |
