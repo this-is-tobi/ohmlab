@@ -47,6 +47,30 @@ match "another namespace of that cluster is refused" 1 "project p allows no dest
 match "a * server does not allow a cluster by its name" 1 "allows no destination edge a: list it by name" "$(project p '*' '*')" "$(app p edge a)"
 match "a name does not allow a server" 1 "allows no destination $NONPROD a" "$(named p nonprod '*')" "$(app p "$NONPROD" a)"
 match "a ! name is reported" 1 "starting with !" "$(named p '!edge' '*')" "$(app p other a)"
+# Argo CD refuses an Application with one source its project does not list.
+from() { # from <sourceRepos JSON> <sources JSON>: match's last two arguments, in $projects and $apps
+  projects=$(jq -nc --arg s "$IN" --argjson r "$1" '[{name: "p", destinations: [{server: $s, namespace: "*"}], sourceRepos: $r}]')
+  apps=$(jq -nc --arg s "$IN" --argjson r "$2" '[{id: "i/tenant/a", project: "p", server: $s, namespace: "a", sources: $r}]')
+}
+from '["https://git.example/x.git", "oci://r.example/catalog"]' '["https://git.example/x.git", "oci://r.example/catalog"]'
+match "sources the project lists are allowed" 0 "ok   i/tenant/a" "$projects" "$apps"
+from '["https://git.example/x.git"]' '["https://git.example/x.git", "https://git.example/customer.git"]'
+match "a source the project does not list is refused" 1 "project p does not allow the source https://git.example/customer.git" "$projects" "$apps"
+from '["https://git.example/X"]' '["https://git.example/x.git"]'
+match "the .git suffix and the case do not count" 0 "ok   i/tenant/a" "$projects" "$apps"
+from '["*"]' '["https://git.example/x.git"]'
+match "a * source allows any" 0 "ok   i/tenant/a" "$projects" "$apps"
+from '["https://git.example/*"]' '["https://git.example/x.git"]'
+match "a glob of sources allows one level" 0 "ok   i/tenant/a" "$projects" "$apps"
+from '["https://git.example/*"]' '["https://git.example/team/x.git"]'
+match "a glob of sources stops at a slash" 1 "does not allow the source https://git.example/team/x.git" "$projects" "$apps"
+from '["https://git.example/**"]' '["https://git.example/team/x.git"]'
+match "a ** crosses slashes" 0 "ok   i/tenant/a" "$projects" "$apps"
+from '["*", "!https://git.example/x.git"]' '["https://git.example/x.git"]'
+match "a source after ! is refused" 1 "does not allow the source https://git.example/x.git" "$projects" "$apps"
+from '[]' '["https://git.example/x.git"]'
+match "a project without sources allows none" 1 "does not allow the source https://git.example/x.git" "$projects" "$apps"
+
 # An exit status is taken modulo 256: 256 failures must not read as success.
 match "256 failures exit 255" 255 "FAIL i/tenant/a256" "$(project p "$IN" a)" \
   "$(jq -nc --arg s "$IN" '[range(1; 257) | {id: "i/tenant/a\(.)", project: "p", server: $s, namespace: "b"}]')"
@@ -61,18 +85,21 @@ apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata: {name: admin-core}
 spec:
+  sourceRepos: [https://git.example/x.git]
   destinations: [{server: "$IN", namespace: "*"}]
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata: {name: dev-tenant}
 spec:
+  sourceRepos: [https://git.example/x.git]
   destinations: [{server: "$NONPROD", namespace: "dev-*"}]
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata: {name: edge-tenant}
 spec:
+  sourceRepos: [https://git.example/x.git, https://git.example/edge.git, oci://r.example/catalog, r.example/charts]
   destinations: [{name: edge, namespace: "*"}]
 YAML
 inst() { # inst <name> <instance.yaml extra> <core apps> <tenant apps>
@@ -103,6 +130,22 @@ if [ "$rc" = 2 ] && grep -qF 'ok   hub/core/ohmlab' <<<"$out" && grep -qF 'ok   
 else
   echo "FAIL the loop: exit $rc"; printf '%s\n' "$out" | sed 's/^/     /'; fail=1
 fi
+
+# Its sources are the repository of its values and its entry's catalog.
+sources() { # sources <label> <instance.yaml extra> <tenant app extra> <the line expected>
+  inst edge "destination: {name: edge}
+projects: {tenant: edge-tenant}
+catalogs: {bundle: {repoURL: oci://r.example/catalog, version: 1.0.0}, charts: r.example/charts, other: r.example/other}
+$2" ' []' "- {app: gitea, enabled: \"true\"$3}"
+  out=$(APPS_DIR="$work/cat/argo-cd/apps" INSTANCES_DIR="$work/repo/argo-cd/instances" "$SCRIPT" 2>&1)
+  if grep -qxF -- "$4" <<<"$out"; then echo "ok   $1"; else echo "FAIL $1"; printf '%s\n' "$out" | sed 's/^/     /'; fail=1; fi
+}
+refused="FAIL edge/tenant/gitea: project edge-tenant does not allow the source"
+sources "a repository of values the project lists passes" "valuesRepoURL: https://git.example/edge.git" "" "ok   edge/tenant/gitea"
+sources "a repository of values it does not list fails" "valuesRepoURL: https://git.example/new.git" "" "$refused https://git.example/new.git"
+sources "the default catalog it lists passes" "defaultCatalog: bundle" "" "ok   edge/tenant/gitea"
+sources "the default catalog it does not list fails" "defaultCatalog: other" "" "$refused r.example/other"
+sources "an entry's own catalog counts, not the default" "defaultCatalog: other" ", catalog: charts" "ok   edge/tenant/gitea"
 
 # The root manager reads the instance-manager chart from rootManager.repoURL.sources:
 # a repository of instances alone, such as a copied example, holds no such chart.
