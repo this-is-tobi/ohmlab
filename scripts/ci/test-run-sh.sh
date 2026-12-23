@@ -2,7 +2,8 @@
 # run.sh's guards, with fake tools first on PATH (nothing reaches a host or a
 # cluster): k3s-destroy asks for the word yes however the tags select it, and
 # the k3s-users play's kubeconfig copy never outlives run.sh, even when -b,
-# which sets an EXIT trap of its own, runs after -p.
+# which sets an EXIT trap of its own, runs after -p. On a cluster without Argo
+# CD, -b leaves out what needs an API that arrives later.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -22,15 +23,17 @@ cat >"$work/bin/ansible-playbook" <<'EOF'
 #!/bin/sh
 for a; do case "$a" in K8S_AUTH_KUBECONFIG=*) echo "${a#K8S_AUTH_KUBECONFIG=}" >"$PLAYBOOK_LOG" ;; esac; done
 EOF
-# kubectl: a context to copy, a current one, and every CRD present.
+# kubectl: a context to copy, a current one, and every CRD present, but Argo
+# CD's when NO_ARGOCD is set.
 cat >"$work/bin/kubectl" <<'EOF'
 #!/bin/sh
 case "$*" in
+  "get crd applications.argoproj.io"*) [ -z "$NO_ARGOCD" ] ;;
   "config view"*) printf 'apiVersion: v1\nkind: Config\ncurrent-context: lab\n' ;;
   "config current-context") echo lab ;;
 esac
 EOF
-printf '#!/bin/sh\n' >"$work/bin/helm"
+printf '#!/bin/sh\necho "$*" >>"$HELM_LOG"\n' >"$work/bin/helm"
 printf '#!/bin/sh\necho ":\\$2y\\$10\\$fake"\n' >"$work/bin/htpasswd"
 chmod +x "$work/bin/"*
 # An instance for -b, with no ohmlab entry: the local chart.
@@ -44,8 +47,8 @@ runsh() {
   shift
   while [ "$1" != "--" ]; do vars+=("$1"); shift; done
   shift
-  rm -f "$work/playbook.log"
-  printf '%b' "$in" | (cd "$ROOT" && env PATH="$work/bin:$PATH" KUBECONFIG="$work/none" PLAYBOOK_LOG="$work/playbook.log" \
+  rm -f "$work/playbook.log" "$work/helm.log"
+  printf '%b' "$in" | (cd "$ROOT" && env PATH="$work/bin:$PATH" KUBECONFIG="$work/none" PLAYBOOK_LOG="$work/playbook.log" HELM_LOG="$work/helm.log" \
     ANSIBLE_RUN_TAGS= ${vars[@]+"${vars[@]}"} ./run.sh "$@") >"$work/out" 2>&1
 }
 
@@ -72,5 +75,13 @@ check "-p: the kubeconfig copy is removed" "removed" "$(copy)"
 runsh '' ARGOCD_ADMIN_PASSWORD=throwaway -- -y -p ansible/install.yml -t gateway -b lab -i "$work/instances"
 check "-p then -b: run.sh succeeds" "0" "$?"
 check "-p then -b: the kubeconfig copy is removed" "removed" "$(copy)"
+
+# sets <n>: what the nth helm upgrade turns off, in order.
+sets() { grep '^upgrade' "$work/helm.log" | sed -n "$1p" | grep -oE -- '--set [^ ]+' | cut -d' ' -f2 | paste -sd' ' -; }
+later="vso.enabled=false argo-cd.server.certificate.enabled=false argo-cd.applicationSet.certificate.enabled=false"
+runsh '' NO_ARGOCD=1 -- -y -b lab -i "$work/instances"
+check "-b without Argo CD: run.sh succeeds" "0" "$?"
+check "-b without Argo CD: phase 1 is Argo CD alone" "rootManager.enabled=false projects=null gateway.enabled=false $later" "$(sets 1)"
+check "-b without Argo CD: phase 2 leaves out VSO and the certificates" "$later" "$(sets 2)"
 
 exit "$fail"

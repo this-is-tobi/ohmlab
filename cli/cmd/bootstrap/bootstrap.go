@@ -27,8 +27,8 @@ var Cmd = &cobra.Command{
 	Short: "Install an instance's bootstrap chart on its cluster",
 	Long: `Install the ohmlab chart of an instance on its cluster, as its self-managed
 Application then runs it: the Gateway API CRDs (experimental channel) when they
-are missing, Argo CD alone on an empty cluster, then the whole chart. Needs
-helm (Helm 4).
+are missing, Argo CD alone on an empty cluster, then the chart without what
+needs VSO or cert-manager, which come with the core apps. Needs helm (Helm 4).
 
 The cluster is the workspace's context (--context, $KUBE_CONTEXT_NAME,
 contextName in ohmlab.yaml, else ohmlab), never whichever one is current, and

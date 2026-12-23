@@ -97,14 +97,18 @@ func Commands(o Options, p Plan, passwordValues string) []Step {
 		args = append(append(append(args, password...), set...), "--wait", "--timeout", "10m")
 		return runner.Cmd{Name: "helm", Args: append(args, o.Kube.args()...), Grace: helmGrace}
 	}
+	// VSO and cert-manager arrive later, with the core apps: until then the API
+	// server knows neither their objects nor the certificates of Argo CD.
+	later := []string{"--set", "vso.enabled=false",
+		"--set", "argo-cd.server.certificate.enabled=false", "--set", "argo-cd.applicationSet.certificate.enabled=false"}
 	if p.Phase1 {
-		steps = append(steps, Step{"Phase 1: install Argo CD alone", install(
-			"--set", "rootManager.enabled=false", "--set", "projects.core.enabled=false", "--set", "projects.tenant.enabled=false",
-			"--set", "gateway.enabled=false", "--set", "vso.enabled=false")})
+		// projects=null drops the projects the values name with the chart's own.
+		steps = append(steps, Step{"Phase 1: install Argo CD alone", install(append([]string{
+			"--set", "rootManager.enabled=false", "--set", "projects=null", "--set", "gateway.enabled=false"}, later...)...)})
 	}
-	// VSO arrives later, with the core apps. Forcing takes back the fields the
-	// self-managed Application has applied since an earlier bootstrap.
-	return append(steps, Step{"Phase 2: install the ohmlab chart", install("--set", "vso.enabled=false", "--force-conflicts")})
+	// Forcing takes back the fields the self-managed Application has applied
+	// since an earlier bootstrap.
+	return append(steps, Step{"Phase 2: install the ohmlab chart", install(append(later, "--force-conflicts")...)})
 }
 
 // Summary is the chart, release, Gateway API and Argo CD part of a plan.

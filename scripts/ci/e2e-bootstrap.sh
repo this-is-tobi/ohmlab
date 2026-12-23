@@ -6,8 +6,10 @@
 # `ohmlab argocd password` prints the password Argo CD generated; a second run
 # with ARGOCD_ADMIN_PASSWORD skips phase 1 and sets a password Argo CD then
 # accepts, and a third without one keeps it; a run with a password on a
-# cluster without Argo CD sets it from phase 1, so Argo CD generates none. No
-# password is printed, and none is left on disk.
+# cluster without Argo CD sets it from phase 1, so Argo CD generates none. That
+# last one installs the hub of examples/platform-team, whose values name
+# projects of their own and a cert-manager certificate. No password is printed,
+# and none is left on disk.
 #
 #   e2e-bootstrap.sh
 #
@@ -19,7 +21,7 @@
 #                         nothing is created or deleted, and the test works on
 #                         a copy of the kubeconfig
 #   KEEP                  set to keep the cluster (and its kubeconfig) afterwards
-# Needs kind, kubectl, helm (4), go, jq and curl.
+# Needs kind, kubectl, helm (4), go, jq, yq (mikefarah) and curl.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -185,12 +187,17 @@ if k get crd -o name | grep -q 'argoproj\.io$' || helm status ohmlab -n "$NS" --
     -o custom-columns=KIND:.kind,NAME:.metadata.name,FINALIZERS:.metadata.finalizers 2>&1 | head -20
 else
   pw3=$(random)
+  # Sized for one node, as _example is: its high availability needs three.
+  yq '.argo-cd.redis-ha.enabled = false | .argo-cd.redis.enabled = true | .argo-cd.repoServer.replicas = 1 |
+    .argo-cd.applicationSet.replicas = 1 | .argo-cd.server.replicas = 1' \
+    "$ROOT/examples/platform-team/argo-cd/instances/platform/values/core/ohmlab.yaml" >"$ws/argo-cd/instances/ci/values/core/ohmlab.yaml"
   if ARGOCD_ADMIN_PASSWORD="$pw3" "$cli" bootstrap --yes >"$work/run3.json" 2>&1; then pass "a run with a password on a cluster without Argo CD exits 0"; else fail "a run with a password on a cluster without Argo CD exits 0"; errors "$work/run3.json"; fi
   if messages "$work/run3.json" | grep -q 'Gateway API CRDs: present' && messages "$work/run3.json" | grep -q 'phase 1 installs it alone first'; then
     pass "it keeps the Gateway API CRDs and runs phase 1"
   else
     fail "it keeps the Gateway API CRDs and runs phase 1"
   fi
+  expect "the hub of the platform-team example has its own AppProjects" k -n "$NS" get appproject admin-core nonprod-core prod-tenant
   if k -n "$NS" get secret argocd-initial-admin-secret >/dev/null 2>&1; then fail "Argo CD generated a password beside the given one"; else pass "Argo CD generated no password beside the given one"; fi
   code=$(login "$pw3")
   if [ "$code" = 200 ]; then pass "Argo CD accepts the password set from phase 1"; else fail "Argo CD answers $code to the password set from phase 1"; fi
@@ -204,5 +211,5 @@ done
 if [ -n "$leaked" ]; then fail "a run's output holds a password"; else pass "no run's output holds a password"; fi
 if compgen -G "$work/tmp/ohmlab-bootstrap-*" >/dev/null; then fail "the password's values file outlived a run"; else pass "the password's values files are gone"; fi
 
-[ "$failures" -eq 0 ] && echo "ok   ohmlab bootstrap on an empty kind cluster, the current context a decoy: dry run, two phases, the generated password, a given one kept, one from phase 1"
+[ "$failures" -eq 0 ] && echo "ok   ohmlab bootstrap on an empty kind cluster, the current context a decoy: dry run, two phases, the generated password, a given one kept, one from phase 1 on an example's hub"
 exit "$failures"
