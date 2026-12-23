@@ -137,6 +137,13 @@ kube-prometheus-stack:
         cpu: 200m
         memory: 256Mi
   prometheus-node-exporter:
+    # The node's name, which its address does not tell: alerts and their links
+    # use it.
+    prometheus:
+      monitor:
+        relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node
     # Scrapes are short CPU bursts; at a 200m quota the exporter throttled
     # on every node while averaging under 10m.
     resources:
@@ -162,13 +169,12 @@ kube-prometheus-stack:
   kubeScheduler:
     enabled: false
   alertmanager:
-    # Route alerts to Mattermost (Slack-compatible incoming webhook). The
-    # webhook URL comes from Vault via the alertmanagerMattermost VSS and is
-    # read per-notification, so it can be rotated without a restart.
+    # Route alerts to a Mattermost incoming webhook. Its URL comes from Vault
+    # via the alertmanagerMattermost VSS and is read per-notification, so it
+    # can be rotated without a restart.
     config:
       global:
         resolve_timeout: 5m
-        slack_api_url_file: /etc/alertmanager/secrets/alertmanager-mattermost/webhookUrl
       route:
         group_by: ["namespace", "alertname"]
         group_wait: 30s
@@ -182,13 +188,28 @@ kube-prometheus-stack:
           - alertname = "Watchdog"
       receivers:
       - name: "null"
+      # files/mattermost.tmpl writes the messages.
       - name: mattermost
-        slack_configs:
-        - channel: "alerts"
+        mattermost_configs:
+        - webhook_url_file: /etc/alertmanager/secrets/alertmanager-mattermost/webhookUrl
+          channel: alerts
+          # Shown once Mattermost lets integrations override usernames.
+          username: Alertmanager
           send_resolved: true
+          title: '{{ template "mattermost.ohmlab.title" . }}'
+          fallback: '{{ template "mattermost.ohmlab.title" . }}'
+          color: '{{ template "mattermost.ohmlab.color" . }}'
+          text: '{{ template "mattermost.ohmlab.text" . }}'
+          props:
+            card: '{{ template "mattermost.ohmlab.card" . }}'
+      templates:
+      - /etc/alertmanager/config/*.tmpl
+      - /etc/alertmanager/configmaps/alertmanager-messages/*.tmpl
     alertmanagerSpec:
       secrets:
       - alertmanager-mattermost
+      configMaps:
+      - alertmanager-messages
       resources:
         requests:
           cpu: 25m
@@ -340,6 +361,11 @@ kube-prometheus-stack:
         name: grafana
         user: grafana
         ssl_mode: require
+
+# The alerts' messages (files/mattermost.tmpl): the time zone of the times they
+# give. Their links go to Grafana, at its root_url.
+alertMessages:
+  timezone: Europe/Paris
 
 # Grafana's serving certificate once an instance serves Grafana over https
 # (kube-prometheus-stack.grafana."grafana.ini".server.protocol; the recipe is in

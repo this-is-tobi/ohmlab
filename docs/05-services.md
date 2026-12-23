@@ -428,7 +428,21 @@ Every app that has a dashboard ships it in its own `dashboards/` folder: a templ
 
 #### Alerting
 
-Alertmanager posts every alert except the always-firing `Watchdog` to a Mattermost incoming webhook in the channel `alerts`, through its Slack-compatible receiver (`kube-prometheus-stack.alertmanager.config` in [argo-cd/apps/prometheus-stack/values.yaml](../argo-cd/apps/prometheus-stack/values.yaml)). Mattermost generates the hook id, so the webhook URL cannot be seeded: create the channel and an incoming webhook locked to it in Mattermost, then store the URL once by hand in the Vault field `alertmanagerMattermostWebhookUrl` (mount `ohmlab`, the system mount of the core tier, path `platforms/production/core/prometheus-stack`) with `vault kv patch`, never `vault kv put`, which would replace the whole path and wipe the Grafana, Keycloak and Postgres credentials stored next to it:
+Alertmanager posts every alert except the always-firing `Watchdog` to a Mattermost incoming webhook in the channel `alerts` (`kube-prometheus-stack.alertmanager.config` in [argo-cd/apps/prometheus-stack/values.yaml](../argo-cd/apps/prometheus-stack/values.yaml)). A message says how serious the alert is, what happens, where and since when, then links to what helps:
+
+| Link | Opens |
+| --- | --- |
+| Graph | The rule's expression in Grafana, from an hour before the alert |
+| Dashboard | The rule's own dashboard (`dashboard_uid`), else the one of the pod, node or namespace |
+| Logs | The pod's or the namespace's logs in Grafana, when Loki is enabled |
+| Runbook | What to do: [11-alerts.md](11-alerts.md) for this repository's alerts, the bundled charts' own pages for theirs |
+| Silence | Grafana's form for a silence, filled in for this alert |
+
+Alerts of the same name and namespace share a message, as a table of ten rows at most. The ⓘ next to the message opens a panel with every label and the rule's expression, and a message in green tells when it is over and how long it lasted. The template is [files/mattermost.tmpl](../argo-cd/apps/prometheus-stack/files/mattermost.tmpl): `scripts/ci/test-alert-messages.sh` renders it with sample alerts, and a change reaches Alertmanager without a restart. Its times are in `alertMessages.timezone`. A rule you add gets the links to its own pages from the annotations `runbook_url` and `dashboard_uid`.
+
+The messages come from the webhook's owner unless Mattermost lets integrations choose their name: set `MM_SERVICESETTINGS_ENABLEPOSTUSERNAMEOVERRIDE: "true"` in its environment to have them come from `Alertmanager`.
+
+Mattermost generates the hook id, so the webhook URL cannot be seeded: create the channel and an incoming webhook locked to it in Mattermost, then store the URL once by hand in the Vault field `alertmanagerMattermostWebhookUrl` (mount `ohmlab`, the system mount of the core tier, path `platforms/production/core/prometheus-stack`) with `vault kv patch`, never `vault kv put`, which would replace the whole path and wipe the Grafana, Keycloak and Postgres credentials stored next to it:
 
 ```sh
 printf '%s' 'http://mattermost.mattermost.svc.cluster.local:8065/hooks/<id>' | vault kv patch -mount=ohmlab platforms/production/core/prometheus-stack alertmanagerMattermostWebhookUrl=-
