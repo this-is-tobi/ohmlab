@@ -27,6 +27,7 @@ jobs:
         "charts": ["argo-cd/apps/*", "argo-cd/instances/*", "charts/ohmlab/*", "scripts/ci/test-prometheus-rules*", "scripts/ci/check-alert-runbooks*", "scripts/ci/test-alert-messages*", "scripts/ci/check-dashboards*", "scripts/ci/test-kyverno-policies*", "scripts/ci/check-no-legacy-kyverno*", "scripts/ci/test-instance-manager*", "scripts/ci/test-names*", "scripts/ci/test-site-defaults*", "scripts/ci/test-root-manager*", "scripts/ci/check-vso-isolation*", "scripts/ci/check-example-secrets*", "scripts/ci/check-example-pod-security*", "scripts/ci/check-example-clusters*", "scripts/ci/check-values-keys*", "scripts/ci/check-coredns-ownership*", "scripts/ci/test-coredns-chart*", "scripts/ci/test-agent-hub*", "scripts/ci/test-argocd-agent-chart*", "scripts/ci/check-vault-access*", "scripts/ci/check-app-projects*", "scripts/ci/check-shared-clusters*", "scripts/ci/check-agent-clusters*", "scripts/ci/check-image-pins*", "scripts/ci/test-vault-identity*", "scripts/ci/test-ohmlab-controller-chart*", "scripts/ci/test-vault-operator-chart*", "scripts/ci/test-prometheus-stack-chart*", "scripts/ci/test-gitea-chart*", "scripts/ci/test-argo-cd-chart*", "scripts/ci/test-keycloak-chart*", "scripts/ci/test-trust-manager-chart*", "scripts/ci/test-longhorn-chart*", "scripts/ci/test-k3s-chart*", "scripts/ci/check-etcd-snapshots*", "scripts/ci/test-rustfs-chart*", "scripts/ci/test-sso-proxy-charts*", "scripts/ci/test-storage-claims*", "scripts/ci/check-storage-quotas*", "scripts/ci/check-storage-egress*", "scripts/ci/test-cnpg-backups*","scripts/ci/test-vault-spokes*", "scripts/ci/test-trivy-operator-chart*", "scripts/ci/test-arc-chart*", "scripts/ci/check-controller-policy*", "scripts/ci/check-vault-seeds*", "scripts/ci/test-instances-dir*", "scripts/ci/render-instance*", "scripts/ci/test-render-instance*", "scripts/ci/compare-instance-renders*", "scripts/ci/test-compare-instance-renders*", "scripts/ci/render-example*", "scripts/build-catalog*", "scripts/lib/*", "scripts/ci/test-catalog-bundle*"],
         "controller": ["cli/*", "argo-cd/apps/ohmlab-controller/*", "argo-cd/apps/cert-manager/Chart.yaml", "argo-cd/apps/rustfs/Chart.yaml", "argo-cd/apps/rustfs/values.yaml", "scripts/ci/e2e-ohmlab-controller*", "scripts/ci/fixtures/*", "scripts/ci/cli-test-env*"],
         "bootstrap": ["cli/*", "charts/ohmlab/*", "argo-cd/instances/_example/*", "scripts/ci/e2e-bootstrap*"],
+        "agent": ["charts/ohmlab/*", "argo-cd/apps/argocd-agent/*", "argo-cd/apps/instance-manager/*", "argo-cd/apps/vault-operator/*", "scripts/ci/e2e-argocd-agent*"],
         "ansible": ["ansible/*", "scripts/ci/test-k3s-token-rotation*"],
         "shell": ["run.sh", "scripts/*"],
         "sonarqube": ["argo-cd/apps/sonarqube/*"],
@@ -686,6 +687,29 @@ jobs:
       - name: Bootstrap the empty cluster
         run: E2E_EXISTING_CLUSTER=1 KIND_CLUSTER=ohmlab-bootstrap scripts/ci/e2e-bootstrap.sh
 
+  # A remote cluster that goes through argocd-agent, on two clusters.
+  e2e-argocd-agent:
+    needs: classify
+    if: ${{ fromJSON(needs.classify.outputs.groups).agent || fromJSON(needs.classify.outputs.groups).ci }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+      # For its kind binary: the test creates its two clusters itself.
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
+        with:
+          install_only: true
+      - name: Build the charts' dependencies
+        run: |
+          set -euo pipefail
+          source scripts/lib/helm-repos.sh
+          add_dependency_repos argo-cd/apps/vault-operator/Chart.yaml argo-cd/apps/argocd-agent/Chart.yaml charts/ohmlab/Chart.yaml
+          mkdir -p "$RUNNER_TEMP/deps"
+          vendor_dependencies "$RUNNER_TEMP/deps" argo-cd/apps/vault-operator argo-cd/apps/argocd-agent charts/ohmlab
+      - name: Run a remote cluster from a hub
+        run: scripts/ci/e2e-argocd-agent.sh
+
   scan-image:
     needs: build-image
     uses: this-is-tobi/github-workflows/.github/workflows/scan-trivy.yml@v0
@@ -739,6 +763,7 @@ jobs:
       - scan-controller-image
       - e2e-controller
       - e2e-bootstrap
+      - e2e-argocd-agent
       - validate-instance
       - validate-homelab
       - validate-examples
