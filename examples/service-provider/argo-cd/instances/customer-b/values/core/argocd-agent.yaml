@@ -1,0 +1,8 @@
+# This cluster's side of the core Argo CD: `ohmlab cluster add customer-b` installs
+# it, then it manages itself.
+agent:
+  cluster: customer-b
+  principal:
+    host: agents.provider.example.com
+hubVault:
+  address: https://vault.provider.example.com

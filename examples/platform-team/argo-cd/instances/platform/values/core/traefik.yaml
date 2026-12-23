@@ -10,6 +10,11 @@ lanOnly:
 # No CrowdSec on this cluster: no bouncer on the entrypoints, and no key to
 # read from Vault.
 traefik:
+  # Keeps the client's address, which the allowlists (lanOnly, and on the hub
+  # the Vault route's) read.
+  service:
+    spec:
+      externalTrafficPolicy: Local
   deployment:
     additionalVolumes: []
   additionalVolumeMounts: []

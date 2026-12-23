@@ -1,0 +1,6 @@
+# What the ohmlab commands read when run from this repository.
+# A checkout of the product, at the catalog version the instances pin.
+product: ../ohmlab
+# The hub: its instance here, and its context in your kubeconfig.
+instance: provider
+contextName: provider

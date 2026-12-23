@@ -5,13 +5,13 @@ instance:
   name: dev
   env: dev
 destination:
-  server: https://nonprod.example.com:6443
+  name: nonprod
 repoURL: https://git.example.org/platform-team/instances.git
 targetRevision: main
 catalogs:
   release:
     repoURL: oci://ghcr.io/this-is-tobi/ohmlab/catalog
-    version: 0.16.0
+    version: 0.32.0
 defaultCatalog: release
 namespacePrefix: dev-
 names:

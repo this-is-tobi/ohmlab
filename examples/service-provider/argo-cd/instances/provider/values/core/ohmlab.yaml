@@ -5,61 +5,151 @@ rootManager:
     # this repository holds the instances alone.
     sources: oci://ghcr.io/this-is-tobi/ohmlab/catalog
     values: https://git.example.org/provider/instances.git
-  sourcesRevision: 0.16.0
+  sourcesRevision: 0.32.0
   targetRevision: main
-# The remote clusters this Argo CD deploys to. VSO writes each one's cluster
-# Secret from the bearer token and CA of a service account there, seeded
-# empty on this app's Vault path and set by hand.
+# The remote clusters this Argo CD deploys to. Each runs an agent that calls
+# the principal, so this cluster holds no credential of theirs.
 clusters:
   customer-a:
-    server: https://customer-a.example.net:6443
+    agent: true
   customer-b:
-    server: https://customer-b.example.net:6443
+    agent: true
+agentPrincipal:
+  enabled: true
+  host: agents.provider.example.com
+  # An address of its own: the agents' certificates must reach the principal, and
+  # a Gateway listener would end TLS before it.
+  service:
+    type: LoadBalancer
 vso:
   enabled: true
   vaultAuth:
     default:
       login:
         role: argo-cd-core
+  # Each customer's cluster reads its apps' values itself, from a repository that
+  # holds this customer's alone: its admins can read what the cluster can. One
+  # repository Secret per project, which the principal sends to the project's
+  # cluster. The passwords are seeded empty on this app's Vault path and set by
+  # hand: a token per customer, that can only read this customer's repository.
+  vaultStaticSecrets:
+    customer-a-core:
+      vaultAuthRef: ohmlab-vso-default
+      refreshAfter: 5m
+      hmacSecretData: true
+      destination:
+        name: repo-customer-a-core
+        labels:
+          argocd.argoproj.io/secret-type: repository
+          argocd-agent: "true"
+        transformation:
+          excludeRaw: true
+          excludes: [".*"]
+          templates:
+            type: {text: git}
+            url: {text: "https://git.example.org/provider/customer-a.git"}
+            project: {text: customer-a-core}
+            username: {text: '{{ get .Secrets "repositories" | default dict | dig "customer-a" "username" "" }}'}
+            password: {text: '{{ get .Secrets "repositories" | default dict | dig "customer-a" "password" "" }}'}
+    customer-a-tenant:
+      vaultAuthRef: ohmlab-vso-default
+      refreshAfter: 5m
+      hmacSecretData: true
+      destination:
+        name: repo-customer-a-tenant
+        labels:
+          argocd.argoproj.io/secret-type: repository
+          argocd-agent: "true"
+        transformation:
+          excludeRaw: true
+          excludes: [".*"]
+          templates:
+            type: {text: git}
+            url: {text: "https://git.example.org/provider/customer-a.git"}
+            project: {text: customer-a-tenant}
+            username: {text: '{{ get .Secrets "repositories" | default dict | dig "customer-a" "username" "" }}'}
+            password: {text: '{{ get .Secrets "repositories" | default dict | dig "customer-a" "password" "" }}'}
+    customer-b-core:
+      vaultAuthRef: ohmlab-vso-default
+      refreshAfter: 5m
+      hmacSecretData: true
+      destination:
+        name: repo-customer-b-core
+        labels:
+          argocd.argoproj.io/secret-type: repository
+          argocd-agent: "true"
+        transformation:
+          excludeRaw: true
+          excludes: [".*"]
+          templates:
+            type: {text: git}
+            url: {text: "https://git.example.org/provider/customer-b.git"}
+            project: {text: customer-b-core}
+            username: {text: '{{ get .Secrets "repositories" | default dict | dig "customer-b" "username" "" }}'}
+            password: {text: '{{ get .Secrets "repositories" | default dict | dig "customer-b" "password" "" }}'}
+    customer-b-tenant:
+      vaultAuthRef: ohmlab-vso-default
+      refreshAfter: 5m
+      hmacSecretData: true
+      destination:
+        name: repo-customer-b-tenant
+        labels:
+          argocd.argoproj.io/secret-type: repository
+          argocd-agent: "true"
+        transformation:
+          excludeRaw: true
+          excludes: [".*"]
+          templates:
+            type: {text: git}
+            url: {text: "https://git.example.org/provider/customer-b.git"}
+            project: {text: customer-b-tenant}
+            username: {text: '{{ get .Secrets "repositories" | default dict | dig "customer-b" "username" "" }}'}
+            password: {text: '{{ get .Secrets "repositories" | default dict | dig "customer-b" "password" "" }}'}
 projects:
   core:
     enabled: true
     name: admin-core
     extraSourceRepos:
       - oci://ghcr.io/this-is-tobi/ohmlab/catalog
+      - https://git.example.org/provider/customer-a.git
+      - https://git.example.org/provider/customer-b.git
   tenant:
     enabled: true
     name: admin-tenant
     extraSourceRepos:
       - oci://ghcr.io/this-is-tobi/ohmlab/catalog
-  # One project per customer and tier, on that customer's cluster only.
+      - https://git.example.org/provider/customer-a.git
+      - https://git.example.org/provider/customer-b.git
+  # One project per customer and tier, on that customer's cluster only. They take
+  # the sources of the two above, the customers' repositories included: what
+  # keeps those apart is that each cluster gets the password of its own.
   customer-a-core:
     enabled: true
     inherit: core
     name: customer-a-core
     destinations:
-    - server: https://customer-a.example.net:6443
+    - name: customer-a
       namespace: "*"
   customer-a-tenant:
     enabled: true
     inherit: tenant
     name: customer-a-tenant
     destinations:
-    - server: https://customer-a.example.net:6443
+    - name: customer-a
       namespace: "*"
   customer-b-core:
     enabled: true
     inherit: core
     name: customer-b-core
     destinations:
-    - server: https://customer-b.example.net:6443
+    - name: customer-b
       namespace: "*"
   customer-b-tenant:
     enabled: true
     inherit: tenant
     name: customer-b-tenant
     destinations:
-    - server: https://customer-b.example.net:6443
+    - name: customer-b
       namespace: "*"
 argo-cd:
   enabled: true
@@ -72,6 +162,9 @@ argo-cd:
   # argocd-server serves TLS itself, with a certificate of the DNS-01 issuer,
   # which the route's BackendTLSPolicy checks.
   server:
+    # It reads the remote clusters' state through the principal.
+    extraArgs:
+      - --redis=argocd-agent-redis-proxy:6379
     certificate:
       enabled: true
       domain: gitops.provider.example.com

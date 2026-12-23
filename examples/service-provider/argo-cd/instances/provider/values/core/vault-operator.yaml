@@ -25,11 +25,16 @@ vault:
     raft:
       storageClass: ""
   externalConfig:
+    # The certificates of the remote clusters' agents, and of the principal they
+    # call: the ohmlab values' agentPrincipal.host.
+    agentPrincipal:
+      host: agents.provider.example.com
     # One jwt mount and one KV mount per customer.
     spokeClusters:
     # A managed cluster: Vault fetches its keys from its issuer, at its
     # provider.
     - name: customer-a
+      agent: true
       oidcDiscoveryUrl: https://oidc.example.org/id/customer-a
       instances:
       - name: customer-a
@@ -37,6 +42,7 @@ vault:
     # A cluster without a public issuer: its keys pinned, re-pinned when the
     # cluster rotates them.
     - name: customer-b
+      agent: true
       publicKeys:
       - |
         -----BEGIN PUBLIC KEY-----
@@ -53,13 +59,12 @@ ohmlab:
     seeds:
       enabled: true
     secrets:
-    # The core Argo CD's credentials for each customer's cluster: a service
-    # account's bearer token and the cluster's CA there, set by hand.
+    # What each customer's cluster reads its values repository with, set by hand.
     - path: ohmlab/platforms/production/core/argo-cd
       data:
-        clusters:
-          customer-a: {bearerToken: "", caData: ""}
-          customer-b: {bearerToken: "", caData: ""}
+        repositories:
+          customer-a: {username: "", password: ""}
+          customer-b: {username: "", password: ""}
     # The hub's own apps, on the system mount: its Keycloak, with the clients
     # of the system realm, and Grafana, whose client secret is Keycloak's.
     - path: ohmlab/platforms/production/core/keycloak
