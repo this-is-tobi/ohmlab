@@ -1,0 +1,170 @@
+{{- /*
+The messages Alertmanager sends to Mattermost. The chart fills in @@grafana@@,
+@@logs@@ and @@timezone@@ (templates/alertmanager-messages.yaml). A template that
+fails loses the alert: test every change with scripts/ci/test-alert-messages.sh.
+*/ -}}
+
+{{- /* What an alert is about, from its labels. node-exporter's alerts are about
+the node, though they carry the exporter's own pod and namespace. */ -}}
+{{- define "ohmlab.where" -}}
+{{- $l := .Labels -}}
+{{- $what := "" -}}
+{{- if eq $l.job "node-exporter" -}}
+{{- $what = or $l.node $l.instance -}}
+{{- else -}}
+{{- $what = or $l.pod $l.deployment $l.statefulset $l.daemonset $l.cronjob $l.job_name $l.persistentvolumeclaim $l.horizontalpodautoscaler $l.name -}}
+{{- if and $l.namespace $what -}}{{- $what = join "/" (stringSlice $l.namespace $what) -}}{{- end -}}
+{{- $what = or $what $l.node $l.namespace $l.instance $l.job $l.alertname -}}
+{{- if and $l.pod $l.container -}}{{- $what = join "" (stringSlice $what " (" $l.container ")") -}}{{- end -}}
+{{- end -}}
+{{- with $l.mountpoint -}}{{- $what = join " " (stringSlice $what .) -}}{{- end -}}
+`{{ reReplaceAll "[`|]" "\\|" $what }}`
+{{- end -}}
+
+{{- define "ohmlab.since" -}}
+{{ .StartsAt | tz "@@timezone@@" | date "2 Jan 15:04" }}
+{{- end -}}
+
+{{- /* The bundled rules end with "on cluster ." when there is a single, unnamed one. */ -}}
+{{- define "ohmlab.description" -}}
+{{ .Annotations.description | reReplaceAll "\\s+on cluster\\s*\\." "." | trimSpace }}
+{{- end -}}
+
+{{- /* An alert that is over, on one line. */ -}}
+{{- define "ohmlab.resolved" -}}
+{{- $start := tz "@@timezone@@" .StartsAt -}}
+{{- $end := tz "@@timezone@@" .EndsAt -}}
+{{ template "ohmlab.where" . }} · {{ template "ohmlab.since" . }} to {{ if eq ($start | date "2 Jan") ($end | date "2 Jan") }}{{ $end | date "15:04" }}{{ else }}{{ $end | date "2 Jan 15:04" }}{{ end }} ({{ humanizeDuration (.EndsAt.Sub .StartsAt).Seconds }})
+{{- end -}}
+
+{{- /* Links for the alert that fires, or for what those that do have in common. */ -}}
+{{- define "ohmlab.links" -}}
+{{- $grafana := "@@grafana@@" -}}
+{{- $firing := .Alerts.Firing -}}
+{{- $alert := index $firing 0 -}}
+{{- $l := $alert.Labels -}}
+{{- $onNode := eq $l.job "node-exporter" -}}
+{{- if gt (len $firing) 1 -}}{{- $l = .CommonLabels -}}{{- end -}}
+{{- $sep := "" -}}
+{{- if $grafana -}}
+{{- if match "[?&]g0\\.expr=" $alert.GeneratorURL -}}
+{{- $expr := reReplaceAll "^.*[?&]g0\\.expr=([^&]*).*$" "$1" $alert.GeneratorURL | urlUnescape -}}
+{{- $source := dict "type" "prometheus" "uid" "prometheus" -}}
+{{- $panes := dict "a" (dict "datasource" "prometheus" "queries" (list (dict "refId" "A" "datasource" $source "expr" $expr)) "range" (dict "from" (addDuration "-1h" $alert.StartsAt | printf "%d") "to" "now")) -}}
+[Graph]({{ $grafana }}/explore?schemaVersion=1&orgId=1&panes={{ $panes | toJson | urlquery }})
+{{- $sep = " · " -}}
+{{- end -}}
+{{- $dashboard := "" -}}
+{{- if $alert.Annotations.dashboard_uid -}}{{- $dashboard = $alert.Annotations.dashboard_uid -}}
+{{- else if and $l.node (or $onNode (not $l.pod)) -}}{{- $dashboard = printf "k8s_views_nodes?var-node=%s" (urlquery $l.node) -}}
+{{- else if $onNode -}}{{- $dashboard = "k8s_views_nodes" -}}
+{{- else if and $l.namespace $l.pod -}}{{- $dashboard = printf "k8s_views_pods?var-namespace=%s&var-pod=%s" (urlquery $l.namespace) (urlquery $l.pod) -}}
+{{- else if $l.namespace -}}{{- $dashboard = printf "k8s_views_ns?var-namespace=%s" (urlquery $l.namespace) -}}
+{{- end -}}
+{{- with $dashboard -}}{{ $sep }}[Dashboard]({{ $grafana }}/d/{{ . }}){{- $sep = " · " -}}{{- end -}}
+{{- if and (eq "@@logs@@" "true") $l.namespace (not $onNode) -}}
+{{- $logs := printf "{namespace=%q}" $l.namespace -}}
+{{- with $l.pod -}}{{- $logs = printf "{namespace=%q, pod=%q}" $l.namespace . -}}{{- end -}}
+{{- $source := dict "type" "loki" "uid" "loki" -}}
+{{- $panes := dict "a" (dict "datasource" "loki" "queries" (list (dict "refId" "A" "datasource" $source "expr" $logs)) "range" (dict "from" (addDuration "-1h" $alert.StartsAt | printf "%d") "to" "now")) -}}
+{{ $sep }}[Logs]({{ $grafana }}/explore?schemaVersion=1&orgId=1&panes={{ $panes | toJson | urlquery }})
+{{- $sep = " · " -}}
+{{- end -}}
+{{- end -}}
+{{- with $alert.Annotations.runbook_url -}}{{ $sep }}[Runbook]({{ . }}){{- $sep = " · " -}}{{- end -}}
+{{- if $grafana -}}
+{{- $match := .GroupLabels -}}
+{{- if eq (len $firing) 1 -}}{{- $match = $l -}}{{- end -}}
+{{ $sep }}[Silence]({{ $grafana }}/alerting/silence/new?alertmanager=Alertmanager
+{{- range ($match.Remove (stringSlice "severity" "prometheus" "endpoint" "service" "job" "uid")).SortedPairs -}}
+{{- if and .Value (not (and $onNode (match "^(pod|container)$" .Name))) (not (and $l.node (eq .Name "instance"))) -}}
+&matcher={{ printf "%s=%s" .Name .Value | urlquery }}
+{{- end -}}
+{{- end -}})
+{{- end -}}
+{{- end -}}
+
+{{- define "mattermost.ohmlab.title" -}}
+{{- $what := or .CommonAnnotations.summary .GroupLabels.alertname .CommonLabels.alertname "Alert" | trimSpace | reReplaceAll "\\.$" "" -}}
+{{- $firing := .Alerts.Firing -}}
+{{- if not $firing -}}✅ Resolved: {{ $what }}{{- if gt (len .Alerts) 1 }} ({{ len .Alerts }}){{ end -}}
+{{- else -}}
+{{- $severity := "info" -}}
+{{- range $firing -}}
+{{- if eq .Labels.severity "critical" -}}{{- $severity = "critical" -}}
+{{- else if and (eq .Labels.severity "warning") (ne $severity "critical") -}}{{- $severity = "warning" -}}
+{{- end -}}
+{{- end -}}
+{{- if eq $severity "critical" -}}🔴 Critical{{- else if eq $severity "warning" -}}🟠 Warning{{- else -}}🔵 Info{{- end -}}
+: {{ $what }}{{- if gt (len $firing) 1 }} ({{ len $firing }}){{ end -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "mattermost.ohmlab.color" -}}
+{{- $firing := .Alerts.Firing -}}
+{{- $color := "#3498db" -}}
+{{- if not $firing -}}{{- $color = "#3db887" -}}{{- end -}}
+{{- range $firing -}}
+{{- if eq .Labels.severity "critical" -}}{{- $color = "#d24b4e" -}}
+{{- else if and (eq .Labels.severity "warning") (ne $color "#d24b4e") -}}{{- $color = "#f2a33a" -}}
+{{- end -}}
+{{- end -}}
+{{- $color -}}
+{{- end -}}
+
+{{- define "mattermost.ohmlab.text" -}}
+{{- $firing := .Alerts.Firing -}}
+{{- $resolved := .Alerts.Resolved -}}
+{{- if eq (len $firing) 1 -}}
+{{- $alert := index $firing 0 -}}
+{{- if $alert.Annotations.description }}{{ template "ohmlab.description" $alert }}
+
+{{ end -}}
+**Where** {{ template "ohmlab.where" $alert }} · **Since** {{ template "ohmlab.since" $alert }}
+{{- else if $firing -}}
+| Where | Since | Details |
+|:--|:--|:--|
+{{- range $i, $alert := $firing }}{{ if lt $i 10 }}
+| {{ template "ohmlab.where" $alert }} | {{ template "ohmlab.since" $alert }} | {{ $alert.Annotations.description | reReplaceAll "\\s+on cluster\\s*\\." "." | trimSpace | reReplaceAll "\\s*\\n\\s*" " " | reReplaceAll "\\|" "\\|" }} |
+{{- end }}{{ end }}
+{{- if gt (len $firing) 10 }}
+
+…and {{ len (slice $firing 10) }} more
+{{- end }}
+{{- end }}
+{{- if $firing }}
+
+{{ template "ohmlab.links" . }}
+{{- end }}
+{{- if and $firing $resolved }}
+{{ end }}
+{{- range $i, $alert := $resolved }}{{ if lt $i 10 }}
+{{ if $firing }}✅ {{ end }}{{ template "ohmlab.resolved" $alert }}
+{{ end }}{{ end }}
+{{- end -}}
+
+{{- /* The side panel: everything Alertmanager knows. */ -}}
+{{- define "mattermost.ohmlab.card" -}}
+{{- $url := (index .Alerts 0).GeneratorURL -}}
+#### {{ or .GroupLabels.alertname .CommonLabels.alertname "Alert" }}
+{{- if match "[?&]g0\\.expr=" $url }}
+
+```
+{{ reReplaceAll "^.*[?&]g0\\.expr=([^&]*).*$" "$1" $url | urlUnescape }}
+```
+{{- end }}
+{{- range $i, $alert := .Alerts }}{{ if lt $i 10 }}
+
+##### {{ template "ohmlab.where" $alert }} {{ $alert.Status }}
+{{- if $alert.Annotations.description }}
+
+{{ template "ohmlab.description" $alert }}
+{{- end }}
+
+| Label | Value |
+|:--|:--|
+{{- range $alert.Labels.SortedPairs }}
+| {{ .Name }} | `{{ .Value | reReplaceAll "[`|]" "\\|" }}` |
+{{- end }}
+{{- end }}{{ end }}
+{{- end -}}

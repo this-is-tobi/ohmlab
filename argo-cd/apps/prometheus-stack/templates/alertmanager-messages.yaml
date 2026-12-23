@@ -1,0 +1,21 @@
+{{- /*
+The templates of the messages sent to Mattermost, which Alertmanager reads from
+this ConfigMap (kube-prometheus-stack.alertmanager). The links go to Grafana, so
+there are none but the runbook's without it.
+*/}}
+{{- $kps := index .Values "kube-prometheus-stack" }}
+{{- $grafana := "" }}
+{{- if $kps.grafana.enabled }}
+{{- $grafana = index $kps.grafana "grafana.ini" | dig "server" "root_url" "" | trimSuffix "/" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-messages
+data:
+  mattermost.tmpl: |
+{{ .Files.Get "files/mattermost.tmpl"
+  | replace "@@grafana@@" $grafana
+  | replace "@@logs@@" (.Values.lokiStack.enabled | toString)
+  | replace "@@timezone@@" .Values.alertMessages.timezone
+  | indent 4 }}
