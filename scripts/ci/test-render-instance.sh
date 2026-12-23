@@ -260,6 +260,21 @@ else
   fail=1
 fi
 
+# A cluster by its name, for the instance and for an entry; an entry's server
+# still wins over it, as in the ApplicationSets.
+d=$(instance n "destination: {name: edge}" '- {app: gen, enabled: "true"}
+- {app: crdapp, enabled: "true", destination: {server: https://other.example.com:6443}}
+- {app: far, chart: gen, enabled: "true", destination: {name: far}}')
+for a in gen crdapp far; do printf 'x: 1\n' >"$d/values/core/$a.yaml"; done
+out=$(APPS_DIR="$work/apps" INSTANCES_DIR="$(dirname "$d")" RENDER_OUT="$work/out-n" "$SCRIPT" 2>&1); rc=$?
+got=$(cat "$work/out-n/n/core/"{gen,crdapp,far}.destination 2>&1 | tr '\n' ';')
+expect "a destination by name is recorded by its name" 0 "edge gen;https://other.example.com:6443 crdapp;far far;" "$got" "$rc"
+
+# The ApplicationSets of an instance that goes by server read no entry's name.
+d=$(instance m "" '- {app: gen, enabled: "true", destination: {name: edge}}')
+printf 'x: 1\n' >"$d/values/core/gen.yaml"
+out=$(run "$d"); expect "an entry's name is refused in an instance that goes by server" 1 "FAIL m/core/gen: destination.name edge has no effect: name the cluster in instance.yaml, or give the entry a destination.server" "$out" $?
+
 # With storage, an app renders with the inline values its tier's
 # ApplicationSet merges in, which win over its values file, and each tier's
 # claims render as <instance>/<tier>/storage-claims.

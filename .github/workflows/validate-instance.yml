@@ -138,6 +138,8 @@ jobs:
         run: scripts/ci/check-storage-egress.sh "$RUNNER_TEMP/render-head"
       - name: Check that instances sharing a cluster do not collide
         run: scripts/ci/check-shared-clusters.sh "$RUNNER_TEMP/render-head"
+      - name: Check the clusters that go through an agent
+        run: scripts/ci/check-agent-clusters.sh "$RUNNER_TEMP/render-head"
       - name: Render the instance with the base's charts
         if: inputs.base-ref != ''
         env:

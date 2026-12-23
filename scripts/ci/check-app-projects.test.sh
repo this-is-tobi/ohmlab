@@ -37,6 +37,16 @@ match "a * server allows any" 0 "ok   i/tenant/a" "$(project p '*' '*')" "$(app 
 match "a project that does not exist is refused" 1 "project dev-tenant does not exist" "$(project p "$IN" '*')" "$(app dev-tenant "$IN" a)"
 match "a ! destination is reported, as this check does not read it" 1 "starting with !" "$(project p "$IN" '!kube-system')" "$(app p "$IN" a)"
 match "a dot in a pattern is a dot" 1 "allows no destination" "$(project p 'https://a.example.com' '*')" "$(app p 'https://aXexample.com' a)"
+# A cluster by its name goes through an agent, which gets the projects that name
+# it: a project that only lists servers does not reach it.
+named() { jq -nc --arg n "$1" --arg d "$2" --arg ns "$3" '[{name: $n, destinations: [{name: $d, namespace: $ns}]}]'; }
+match "a cluster by its name is allowed" 0 "ok   i/tenant/a" "$(named p edge a)" "$(app p edge a)"
+match "a glob of names allows it" 0 "ok   i/tenant/a" "$(named p 'prod-*' '*')" "$(app p prod-eu a)"
+match "another name is refused" 1 "project p allows no destination prod-eu a" "$(named p prod '*')" "$(app p prod-eu a)"
+match "another namespace of that cluster is refused" 1 "project p allows no destination edge b" "$(named p edge a)" "$(app p edge b)"
+match "a * server does not allow a cluster by its name" 1 "allows no destination edge a: list it by name" "$(project p '*' '*')" "$(app p edge a)"
+match "a name does not allow a server" 1 "allows no destination $NONPROD a" "$(named p nonprod '*')" "$(app p "$NONPROD" a)"
+match "a ! name is reported" 1 "starting with !" "$(named p '!edge' '*')" "$(app p other a)"
 # An exit status is taken modulo 256: 256 failures must not read as success.
 match "256 failures exit 255" 255 "FAIL i/tenant/a256" "$(project p "$IN" a)" \
   "$(jq -nc --arg s "$IN" '[range(1; 257) | {id: "i/tenant/a\(.)", project: "p", server: $s, namespace: "b"}]')"
@@ -58,6 +68,12 @@ kind: AppProject
 metadata: {name: dev-tenant}
 spec:
   destinations: [{server: "$NONPROD", namespace: "dev-*"}]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: edge-tenant}
+spec:
+  destinations: [{name: edge, namespace: "*"}]
 YAML
 inst() { # inst <name> <instance.yaml extra> <core apps> <tenant apps>
   local d="$work/repo/argo-cd/instances/$1"
@@ -75,9 +91,13 @@ projects: {tenant: dev-tenant}" ' []' '- {app: gitea, enabled: "true"}
 inst bad "destination: {server: $NONPROD}
 namespacePrefix: preprod-
 projects: {tenant: dev-tenant}" ' []' '- {app: gitea, enabled: "true"}'
+inst edge "destination: {name: edge}
+projects: {tenant: edge-tenant}" ' []' '- {app: gitea, enabled: "true"}
+- {app: wiki, enabled: "true", destination: {name: other}}'
 out=$(APPS_DIR="$work/cat/argo-cd/apps" INSTANCES_DIR="$work/repo/argo-cd/instances" "$SCRIPT" 2>&1); rc=$?
-if [ "$rc" = 1 ] && grep -qF 'ok   hub/core/ohmlab' <<<"$out" && grep -qF 'ok   dev/tenant/gitea' <<<"$out" \
+if [ "$rc" = 2 ] && grep -qF 'ok   hub/core/ohmlab' <<<"$out" && grep -qF 'ok   dev/tenant/gitea' <<<"$out" \
   && grep -qF "FAIL bad/tenant/gitea: project dev-tenant allows no destination $NONPROD preprod-gitea" <<<"$out" \
+  && grep -qF 'ok   edge/tenant/gitea' <<<"$out" && grep -qF 'FAIL edge/tenant/wiki: project edge-tenant allows no destination other wiki' <<<"$out" \
   && ! grep -qF 'idle' <<<"$out"; then
   echo "ok   each enabled Application of every instance is checked against the projects the hub renders"
 else

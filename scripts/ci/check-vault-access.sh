@@ -8,7 +8,9 @@
 # role's policies must let it read the secret path. A mismatch is a silent
 # `403 permission denied` on the cluster, and the instance values and the
 # chart defaults can drift apart (an instance can replace the policy and role
-# lists wholesale).
+# lists wholesale). A VaultPKISecret must likewise find its PKI mount and role,
+# be let by a policy to ask for a certificate, and ask for names that role
+# issues.
 #
 # A remote instance (vault.hub) runs no Vault: its apps log in to its hub's
 # with the jwt method, on the hub's mount jwt-<instance>, whose role must be
@@ -29,21 +31,20 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/lib/instances.sh"
 
 # check_stream <label> <namespace> <vault.json> [<remote instance>]: reads
-# manifests on stdin, prints one line per violation. vault.json is {mounts,
-# roles, jwt, policies}: the KV mounts, the kubernetes-auth roles, the roles of
-# each jwt auth mount by its path, and the policies (name, rules).
+# manifests on stdin, prints one line per violation. vault.json is
+# vault_description's (scripts/lib/instances.sh).
 check_stream() {
-  yq ea -o=json -I=0 '[select(.kind == "VaultAuth" or .kind == "VaultStaticSecret")]' - 2>/dev/null \
+  yq ea -o=json -I=0 '[select(.kind == "VaultAuth" or .kind == "VaultStaticSecret" or .kind == "VaultPKISecret")]' - 2>/dev/null \
     | jq -r --arg label "$1" --arg ns "$2" --slurpfile vault "$3" --arg remote "${4:-}" '
         # A Vault policy path as a regular expression: "+" is one path
         # segment, a trailing "*" is any suffix.
         def pattern: gsub("\\."; "\\.") | gsub("\\+"; "[^/]+") | sub("\\*$"; ".*") | "^" + . + "$";
-        # Whether the policy rules let one read $api.
-        def reads($api):
+        # Whether the policy rules give the capability on $api.
+        def grants($capability; $api):
           [ split("\n") | map(select(test("^\\s*#") | not)) | join("\n")
             | match("path\\s+\"([^\"]+)\"\\s*\\{([^}]*)\\}"; "g")
             | {path: .captures[0].string, body: .captures[1].string}
-            | select(.body | test("\"read\""))
+            | select(.body | contains("\"\($capability)\""))
             | (.path | pattern) as $re
             | select($api | test($re)) ] | length > 0;
         # The role a VaultAuth logs in with, or null: a kubernetes role, or
@@ -106,9 +107,32 @@ check_stream() {
                role_of($a) as $role
                | "\($s.spec.mount)/data/\($s.spec.path)" as $api
                | ($role.policies // $role.token_policies // []) as $policies
-               | if $role != null and ([ $policies[] as $p | ($v.policies // [])[] | select(.name == $p) | .rules | select(reads($api)) ] | length) == 0 then
+               | if $role != null and ([ $policies[] as $p | ($v.policies // [])[] | select(.name == $p) | .rules | select(grants("read"; $api)) ] | length) == 0 then
                    "\($label): role \"\($role.name)\" cannot read \($api) for \($s.metadata.name) (policies: \($policies | join(", ")))"
                  else empty end
+             end),
+          ($objs[] | select(.kind == "VaultPKISecret") as $s
+           | ($auths | map(select(.metadata.name == $s.spec.vaultAuthRef)) | first) as $a
+           | ($v.pki // {}) as $pki
+           | (($pki[$s.spec.mount] // []) | map(select(.name == $s.spec.role)) | first) as $issuer
+           | if $a == null then
+               "\($label): \($s.metadata.name) references VaultAuth \"\($s.spec.vaultAuthRef // "")\", which the chart does not render"
+             elif ($pki | has($s.spec.mount)) | not then
+               "\($label): \($s.metadata.name) asks the mount \"\($s.spec.mount)\" for a certificate, which is not a PKI mount of Vault (PKI mounts: \($pki | keys | join(", ")))"
+             elif $issuer == null then
+               "\($label): \($s.metadata.name) asks for a certificate of the role \"\($s.spec.role)\" of \($s.spec.mount), which Vault does not define"
+             else
+               role_of($a) as $role
+               | "\($s.spec.mount)/issue/\($s.spec.role)" as $api
+               | ($role.policies // $role.token_policies // []) as $policies
+               | if $role != null and ([ $policies[] as $p | ($v.policies // [])[] | select(.name == $p) | .rules | select(grants("update"; $api)) ] | length) == 0 then
+                   "\($label): role \"\($role.name)\" cannot ask for \($api) for \($s.metadata.name) (policies: \($policies | join(", ")))"
+                 elif $issuer.allow_any_name == true then empty
+                 else
+                   ($s.spec.commonName, ($s.spec.altNames // [])[]) as $name
+                   | select($issuer.allowed_domains // [] | index($name) == null)
+                   | "\($label): \($s.metadata.name) asks for a certificate for \($name), and the role \"\($issuer.name)\" of \($s.spec.mount) issues \($issuer.allowed_domains // [] | join(", ")) only"
+                 end
              end)'
 }
 
@@ -150,11 +174,7 @@ vault_json() {
   while IFS= read -r p; do [ -n "$p" ] && args+=(--set-json "$p"); done < <(storage_sets "$(storage_of "$name" core <<<"$manager")" vault-operator)
   while IFS= read -r p; do [ -n "$p" ] && args+=(--set-string "$p"); done < <(parameters_of "$name" core <<<"$manager")
   helm template check "$ROOT/argo-cd/apps/vault-operator" "${args[@]+"${args[@]}"}" 2>/dev/null \
-    | yq ea -o=json -I=0 '[select(.kind == "Vault")][0].spec.externalConfig' - \
-    | jq -c '{mounts: [.secrets[]? | select(.type == "kv") | .path],
-        roles: [.auth[]? | select(.type == "kubernetes") | .roles[]?],
-        jwt: ([.auth[]? | select(.type == "jwt") | {(.path // .type): (.roles // [])}] | add // {}),
-        policies: (.policies // [])}'
+    | vault_description
 }
 
 # report <label> <namespace> [<remote instance>]: checks the manifests on stdin

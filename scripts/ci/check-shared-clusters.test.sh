@@ -55,6 +55,13 @@ app "$r" nonprod/core/gitea "$S" gitea
 app "$r" nonprod/core/other "$S" gitea
 check "a namespace of the instance's own is still one app's" 1 "FAIL $S: namespace gitea is the destination of nonprod/core/gitea and nonprod/core/other" "$r"
 
+r="$work/named"
+app "$r" dev/tenant/gitea edge gitea
+app "$r" preprod/tenant/gitea edge gitea
+app "$r" other/tenant/gitea edge-2 gitea
+check "a cluster by its name is one cluster" 1 "FAIL edge: namespace gitea is the destination of dev/tenant/gitea and preprod/tenant/gitea" "$r"
+check "another name is another cluster" 1 "ok   edge-2: 1 app(s)" "$r"
+
 r="$work/clusterrole"
 app "$r" dev/tenant/homepage "$S" dev-homepage ClusterRole/homepage
 app "$r" preprod/tenant/homepage "$S" preprod-homepage ClusterRole/homepage
