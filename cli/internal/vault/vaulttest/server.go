@@ -50,6 +50,7 @@ type Server struct {
 	generate *generation
 	rekey    *rekey
 	kv       map[string]entry
+	pki      *authority
 }
 
 type token struct {
@@ -211,6 +212,10 @@ type request struct {
 	SecretThreshold     int            `json:"secret_threshold"`
 	RequireVerification bool           `json:"require_verification"`
 	Data                map[string]any `json:"data"`
+	Role                string         `json:"role"`
+	JWT                 string         `json:"jwt"`
+	CommonName          string         `json:"common_name"`
+	TTL                 string         `json:"ttl"`
 	Options             struct {
 		CAS int64 `json:"cas"`
 	} `json:"options"`
@@ -246,9 +251,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, path string) {
 		reply(w, http.StatusOK, map[string]any{"sealed": false, "t": s.o.Threshold, "n": s.o.Shares})
 		return
 	}
+	if mount, ok := strings.CutPrefix(path, "auth/"); ok && strings.HasSuffix(mount, "/login") {
+		s.jwtLogin(w, strings.TrimSuffix(mount, "/login"), in)
+		return
+	}
 	caller, ok := s.tokens[r.Header.Get("X-Vault-Token")]
 	if !ok {
 		refuse(w, http.StatusForbidden, "permission denied")
+		return
+	}
+	if s.agentCall(w, r.Method, path, caller, in) {
 		return
 	}
 	switch {
