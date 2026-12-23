@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.32.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.31.0...catalog-v0.32.0) (2026-12-23)
+
+
+### Features
+
+* **alerts:** give every alert a runbook ([10cc42d](https://github.com/this-is-tobi/ohmlab/commit/10cc42d8535553aed2b57bffc64613855ecb882c))
+* **argocd-agent:** add the app that runs a remote cluster's agent ([07c361f](https://github.com/this-is-tobi/ohmlab/commit/07c361fbb5a11c49ca24d0e5c94b68b46c967bee))
+* **argocd-agent:** alert when a remote cluster is away ([880e60e](https://github.com/this-is-tobi/ohmlab/commit/880e60ed29b3b056079572dc18c910751200b5df))
+* **ci:** check the clusters that go through an agent ([ab73632](https://github.com/this-is-tobi/ohmlab/commit/ab7363214d5ec537720c5ead243d2506e06b9d1c))
+* **cli:** end a remote cluster's access ([e26646a](https://github.com/this-is-tobi/ohmlab/commit/e26646ae3027f51e16e72e8d0c29ec279305546a))
+* **instance-manager:** send an instance to a cluster by its name ([7be35fe](https://github.com/this-is-tobi/ohmlab/commit/7be35feb9797868c0a3dad3cba12bc2c5ac45657))
+* **prometheus-stack:** send readable alert messages to mattermost ([3b46454](https://github.com/this-is-tobi/ohmlab/commit/3b464548dd61e7fe684788fbeb026d453f0b6d51))
+* **vault-operator:** issue the certificates of argocd-agent clusters ([bacea43](https://github.com/this-is-tobi/ohmlab/commit/bacea43eb23a0c084347dae9798cb98e98e54e09))
+
+
+### Bug Fixes
+
+* **argo-cd:** give the liveness probes the time argo cd's own manifests do ([11dbb8d](https://github.com/this-is-tobi/ohmlab/commit/11dbb8dc8a398131c0633f4159639a086be9f4d8))
+* **argocd-agent:** give the remote argo cd no address ([7b5517f](https://github.com/this-is-tobi/ohmlab/commit/7b5517fae17e43be505a111326d22b774951b494))
+* **deps:** update ghcr.io/this-is-tobi/ohmlab/controller docker tag to v0.13.0 ([5dcb109](https://github.com/this-is-tobi/ohmlab/commit/5dcb109c983d43dd428ebf0b1f75998cc3c735f2))
+* **deps:** update helm release coder to v2.40.3 ([17fbd11](https://github.com/this-is-tobi/ohmlab/commit/17fbd117e2ff83874ff863c0e098d1d1cf524618))
+* **deps:** update kube-prometheus-stack docker tag to v96.9.3 ([9b0ee8d](https://github.com/this-is-tobi/ohmlab/commit/9b0ee8d67cf89979e91d1ad3939bcfe539ada48a))
+* **deps:** update kube-prometheus-stack docker tag to v96.9.4 ([6d4bd54](https://github.com/this-is-tobi/ohmlab/commit/6d4bd540b5fce03f8af008a006af2eb0392c0926))
+* **deps:** update valkey docker tag to v0.28.1 ([d0e14f2](https://github.com/this-is-tobi/ohmlab/commit/d0e14f21a589fabb8ace3e37e33683f21c19fbd4))
+* **instance-manager:** retry a failed sync for half an hour ([749eb31](https://github.com/this-is-tobi/ohmlab/commit/749eb31f68bc3cce8d4f0813a94c50dd01052108))
+
 ## [0.31.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.30.0...catalog-v0.31.0) (2026-12-22)
 
 
