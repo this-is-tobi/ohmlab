@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.13.0](https://github.com/this-is-tobi/ohmlab/compare/v0.12.0...v0.13.0) (2026-12-23)
+
+
+### Features
+
+* **cli:** add a remote cluster with one command ([152e50f](https://github.com/this-is-tobi/ohmlab/commit/152e50fa7d0c27f91fc6fc49068e6708d4c82546))
+* **cli:** end a remote cluster's access ([e26646a](https://github.com/this-is-tobi/ohmlab/commit/e26646ae3027f51e16e72e8d0c29ec279305546a))
+* **cli:** issue and list the certificates of vault's pki ([8840c5f](https://github.com/this-is-tobi/ohmlab/commit/8840c5f0824d87180ce73c6816a555431075cc81))
+* **cli:** read both ends of an argocd agent ([e820eda](https://github.com/this-is-tobi/ohmlab/commit/e820edad60623457042cf9639148957ef820b194))
+* **cli:** replace the certificates of remote clusters ([068e6c1](https://github.com/this-is-tobi/ohmlab/commit/068e6c1f474bee57ef5be9a04b5d5b9d8f8f2b06))
+* **cli:** say what git lacks for a remote cluster ([36fcbeb](https://github.com/this-is-tobi/ohmlab/commit/36fcbebbbe9c6195f8ba5de341ce3a195839d5d3))
+
+
+### Bug Fixes
+
+* **cli:** bootstrap a hub that names its own projects or certificates ([cbc0dea](https://github.com/this-is-tobi/ohmlab/commit/cbc0dea0544cbcbbfa11826ac3dbc949795d1e92))
+* **cli:** keep the logins of a cluster that only left its agent ([1b135f5](https://github.com/this-is-tobi/ohmlab/commit/1b135f539b8518e1a8196afad24b05f0be4891d9))
+
 ## [0.12.0](https://github.com/this-is-tobi/ohmlab/compare/v0.11.9...v0.12.0) (2026-12-22)
 
 
