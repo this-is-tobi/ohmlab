@@ -1,0 +1,3 @@
+# Values for scripts/ci/test-prometheus-rules.sh. Nothing here is deployed.
+agent: {cluster: edge, principal: {host: agents.example.com}}
+hubVault: {address: https://vault.example.com}

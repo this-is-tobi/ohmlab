@@ -34,4 +34,9 @@ check "a section of no alert fails" 1 "no alert is called Gone" "$runbook" "$(pr
 check "a dashboard of the repository passes" 0 "ok   " "$(printf '%s\n        dashboard_uid: app' "$runbook")" "### AppDown"
 check "a dashboard nobody has fails" 1 "no dashboard of the repository has the uid nope" "$(printf '%s\n        dashboard_uid: nope' "$runbook")" "### AppDown"
 
+# An alert of a chart outside the apps counts as well.
+mkdir -p "$work/root/charts/hub/templates"
+printf 'spec:\n  groups:\n  - name: hub\n    rules:\n    - alert: HubDown\n      annotations:\n        summary: s\n' >"$work/root/charts/hub/templates/prometheusrule.yaml"
+if grep -q "HubDown: its runbook_url is -" <<<"$("$SCRIPT" "$work/root" 2>&1)"; then echo "ok   a chart outside the apps is read"; else echo "FAIL a chart outside the apps is read"; fail=1; fi
+
 exit "$fail"

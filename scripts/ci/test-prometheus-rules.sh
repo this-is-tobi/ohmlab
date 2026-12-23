@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Unit-tests the alert rules each app chart renders. For every
-# <apps-root>/<app>/tests/prometheusrules.test.yaml, render the chart the
+# Unit-tests the alert rules each chart renders. For every
+# <root>/<chart>/tests/prometheusrules.test.yaml (roots: those given, else
+# argo-cd/apps and charts), render the chart the
 # way production does (the values of a real instance of INSTANCES_DIR first,
 # the documented _example as fallback, or the chart's own tests/values.yaml
 # when it has one; see scripts/lib/instances.sh),
@@ -13,7 +14,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/instances.sh
 source "$ROOT/scripts/lib/instances.sh"
 
-root="${1:-argo-cd/apps}"
+[ "$#" -gt 0 ] || set -- argo-cd/apps charts
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
@@ -38,7 +39,9 @@ values_args() {
   if [ -n "$vf" ] && app_args "$vf"; then printf '%s\n' "${args[@]}"; fi
 }
 
-for test in "$root"/*/tests/prometheusrules.test.yaml; do
+tests=()
+for root; do tests+=("$root"/*/tests/prometheusrules.test.yaml); done
+for test in "${tests[@]}"; do
   [ -f "$test" ] || continue
   chart=$(dirname "$(dirname "$test")")
   name=$(basename "$chart")

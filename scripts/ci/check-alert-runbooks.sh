@@ -32,7 +32,7 @@ uids=$(find argo-cd charts -path '*dashboards/*.json' -not -path '*/charts/*/cha
 sections=$(sed -n 's/^### //p' "$page" 2>/dev/null)
 defined=""
 count=0
-for f in argo-cd/apps/*/templates/prometheusrule*.yaml; do
+for f in argo-cd/apps/*/templates/prometheusrule*.yaml charts/*/templates/prometheusrule*.yaml; do
   [ -f "$f" ] || continue
   while read -r name url uid; do
     count=$((count + 1))

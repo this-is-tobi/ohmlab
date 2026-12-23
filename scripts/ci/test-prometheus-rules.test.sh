@@ -62,9 +62,9 @@ make_gated_chart() { # $1 = apps root, $2 = "with" to add tests/values.yaml
   if [ "$2" = with ]; then printf 'enabled: true\n' >"$1/fixture/tests/values.yaml"; fi
 }
 
-check() { # $1 = name, $2 = expected exit (0 or nonzero), $3 = apps root
+check() { # $1 = name, $2 = expected exit (0 or nonzero), rest = roots
   local rc=0
-  (cd "$work" && "$script" "$3" >/dev/null 2>&1) || rc=$?
+  (cd "$work" && "$script" "${@:3}" >/dev/null 2>&1) || rc=$?
   if { [ "$2" = 0 ] && [ "$rc" -eq 0 ]; } || { [ "$2" = nonzero ] && [ "$rc" -ne 0 ]; }; then
     echo "ok   $1"
   else
@@ -80,6 +80,12 @@ make_gated_chart "$work/gated-without" without
 check "a chart that renders nothing by default and has no values of its own fails" nonzero "$work/gated-without"
 make_gated_chart "$work/gated-with" with
 check "a chart's own tests/values.yaml are used" 0 "$work/gated-with"
+check "every root is tested" nonzero "$work/pass" "$work/fail"
+make_chart "$work/argo-cd/apps" FixtureUp
+make_chart "$work/charts" FixtureMissing
+check "without a root, the charts folder is tested too" nonzero
+rm -rf "$work/charts"
+check "and the apps" 0
 mkdir -p "$work/empty"
 check "no test files is a pass" 0 "$work/empty"
 

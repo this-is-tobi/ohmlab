@@ -196,6 +196,70 @@ kubectl describe certificate -n <namespace>
 
 The installed resource definitions and the controller's image come from two versions. Sync both to the same release of the catalog; until then, do not use a field the older one does not know.
 
+## Remote clusters
+
+The hub's side of [the clusters it deploys to](07-cheat-sheet.md#remote-clusters) through an agent, and the agent's. A cluster that is cut from its hub keeps running, and its own Argo CD keeps repairing it: only changes wait.
+
+### ArgocdAgentPrincipalDown
+
+The principal, which every agent calls, does not run. The hub's UI shows no resource tree either, of any application, since it reads its cache through the principal:
+
+```sh
+kubectl get pods -n argocd-system -l app.kubernetes.io/name=argocd-agent-principal
+kubectl get events -n argocd-system --field-selector reason=FailedMount
+kubectl get vaultpkisecrets -n argocd-system
+```
+
+A pod that waits for a volume waits for its certificates: look at Vault first. The agents come back by themselves, about a minute after it.
+
+### ArgocdAgentsAway
+
+Fewer agents are connected than the hub declares in `clusters`. The principal's log names those that come and go, and the last one that left is the one to look at:
+
+```sh
+kubectl logs -n argocd-system deploy/argocd-agent-principal --since=1h | grep -iE 'connect|reject|fail'
+```
+
+A refusal gives the certificate's fingerprint, and the list of the refused ones says whose it is: `kubectl get configmap -n argocd-system argocd-agent-tls-blocklist -o yaml`.
+
+A cluster declared a moment ago has no agent yet: install it with `ohmlab cluster add <name>`. For one that was there, run the same command: it says what is missing between the two, and repairs what it can. A cluster that is gone for good leaves the hub with `ohmlab cluster remove <name>`.
+
+### ArgocdAgentHubUnreachable
+
+Seen from the cluster: its agent is not connected, or does not run. When every cluster says so, look at the hub first ([ArgocdAgentPrincipalDown](#argocdagentprincipaldown)).
+
+```sh
+kubectl get pods -n argocd-system -l app.kubernetes.io/name=argocd-agent-agent
+kubectl logs -n argocd-system deploy/argocd-agent-agent --tail=30
+```
+
+Usual causes: the hub's name or port is out of reach from there, the certificate ran out or was refused after `ohmlab rotate agent-certificates --block-only`, or the agent and the principal are two versions. `ohmlab cluster add <name>` checks all three from your computer.
+
+### ArgocdAgentCertificateNotRenewed
+
+Vault has refused a certificate for an hour. Nothing is cut yet: an agent's certificate is renewed a week before it runs out, the principal's a month before. The object says why:
+
+```sh
+kubectl get vaultpkisecrets -n argocd-system
+kubectl describe vaultpkisecret -n argocd-system <name>
+```
+
+On a remote cluster, `permission denied` means that the cluster was removed from the hub: `ohmlab cluster add <name>` tells what to commit to have it back.
+
+### ArgocdAgentVaultLoginFailing
+
+The Vault Secrets Operator has not been able to log in to Vault for an hour, so it cannot renew the agents' certificates. The certificate's own object looks fine meanwhile, and only the operator's log says why:
+
+```sh
+kubectl logs -n vault-operator-system -l app.kubernetes.io/name=vso -c manager --since=15m --tail=-1 | grep -i error
+```
+
+On the hub, the login can be another app's: the log names the object. On a remote cluster, there is only the agent's:
+
+- `no known key successfully validated the token signature`: the cluster signs with other keys than the ones Git pins, as when it is built again. `ohmlab cluster add <name>` prints the ones to commit.
+- `permission denied`: the cluster was removed from the hub.
+- No answer: the hub's Vault is sealed, or out of reach from there.
+
 ## Object storage
 
 ### OhmlabStoreFilling

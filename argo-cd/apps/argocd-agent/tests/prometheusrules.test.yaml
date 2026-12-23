@@ -1,0 +1,83 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+- interval: 1m
+  input_series:
+  - series: 'argocd_agent_connection_status{namespace="test", pod="argocd-agent-agent-a"}'
+    values: '1x5 0x30'
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: ArgocdAgentHubUnreachable
+    exp_alerts: []
+  - eval_time: 25m
+    alertname: ArgocdAgentHubUnreachable
+    exp_alerts:
+    - exp_labels: {severity: warning, namespace: test}
+      exp_annotations: &away
+        summary: This cluster has not reached its hub for 15 minutes
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagenthubunreachable
+        description: "The agent of edge in test is not connected to agents.example.com. This cluster keeps running and repairing itself, and gets no change until it is."
+# An agent that does not run says nothing.
+- interval: 1m
+  input_series:
+  - series: 'argocd_agent_connection_status{namespace="test", pod="argocd-agent-agent-a"}'
+    values: '1x3 _x30'
+  alert_rule_test:
+  - eval_time: 25m
+    alertname: ArgocdAgentHubUnreachable
+    exp_alerts:
+    - exp_labels: {severity: warning, namespace: test}
+      exp_annotations: *away
+- interval: 1m
+  input_series:
+  - series: 'argocd_agent_connection_status{namespace="test", pod="argocd-agent-agent-a"}'
+    values: '1x30'
+  alert_rule_test:
+  - eval_time: 25m
+    alertname: ArgocdAgentHubUnreachable
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: 'controller_resource_status{controller="vaultpkisecret", exported_namespace="test", name="argocd-agent-client-tls"}'
+    values: '0x95'
+  alert_rule_test:
+  - eval_time: 50m
+    alertname: ArgocdAgentCertificateNotRenewed
+    exp_alerts: []
+  - eval_time: 70m
+    alertname: ArgocdAgentCertificateNotRenewed
+    exp_alerts:
+    - exp_labels: {severity: warning, namespace: test, name: argocd-agent-client-tls}
+      exp_annotations:
+        summary: The hub's Vault has not given this cluster a certificate for an hour
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagentcertificatenotrenewed
+        description: "The certificate argocd-agent-client-tls in test works until it runs out, and is not renewed: the hub then refuses the agent. Its reason is in the status of the VaultPKISecret."
+# VSO cannot log in: it says nothing of the certificate itself, whose status
+# stays the last one, or is absent when VSO has started again.
+- interval: 1m
+  input_series:
+  - series: 'vso_client_operations_errors_total{operation="login", vault_connection="test/argocd-agent-hub", namespace="vault-operator-system", pod="a"}'
+    values: '0x5 1+1x95'
+  - series: 'vso_client_operations_errors_total{operation="login", vault_connection="other/other", namespace="vault-operator-system", pod="a"}'
+    values: '0+1x100'
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: ArgocdAgentVaultLoginFailing
+    exp_alerts: []
+  - eval_time: 80m
+    alertname: ArgocdAgentVaultLoginFailing
+    exp_alerts:
+    - exp_labels: {severity: warning, namespace: test, vault_connection: test/argocd-agent-hub}
+      exp_annotations:
+        summary: This cluster has not been able to log in to the hub's Vault for an hour
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#argocdagentvaultloginfailing
+        description: "The agent's certificate works until it runs out, and is not renewed: the hub then refuses the agent. The log of the Vault Secrets Operator says why."
+# A login that failed once, as when Vault restarts.
+- interval: 1m
+  input_series:
+  - series: 'vso_client_operations_errors_total{operation="login", vault_connection="test/argocd-agent-hub", namespace="vault-operator-system", pod="a"}'
+    values: '0x5 3x95'
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: ArgocdAgentVaultLoginFailing
+    exp_alerts: []
