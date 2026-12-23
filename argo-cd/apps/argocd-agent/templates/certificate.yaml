@@ -1,0 +1,81 @@
+{{- /*
+The agent's certificate, from the hub's Vault and in this cluster's name only.
+VSO replaces it with a week left, so the hub's Vault can be away that long, and
+the agent takes the new one without a restart.
+*/}}
+{{- if .Values.certificates.enabled }}
+{{- $cluster := .Values.agent.cluster }}
+# The hub's Vault gives the certificate to this service account and to no other
+# of the cluster.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argocd-agent-vault
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+{{- with .Values.hubVault.caCert }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argocd-agent-hub-ca
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "argocd-agent.labels" $ | nindent 4 }}
+stringData:
+  ca.crt: {{ . | quote }}
+{{- end }}
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultConnection
+metadata:
+  name: argocd-agent-hub
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+spec:
+  address: {{ .Values.hubVault.address | required "hubVault.address is required with certificates.enabled: the hub's Vault issues the agent's certificate" | quote }}
+  skipTLSVerify: false
+  {{- if .Values.hubVault.caCert }}
+  caCertSecretRef: argocd-agent-hub-ca
+  {{- end }}
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultAuth
+metadata:
+  name: argocd-agent-hub
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+spec:
+  vaultConnectionRef: argocd-agent-hub
+  method: jwt
+  mount: {{ printf "jwt-agent-%s" $cluster }}
+  jwt:
+    role: argocd-agent
+    serviceAccount: argocd-agent-vault
+    audiences: [{{ .Values.hubVault.audience | quote }}]
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultPKISecret
+metadata:
+  name: argocd-agent-client-tls
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+spec:
+  vaultAuthRef: argocd-agent-hub
+  mount: {{ .Values.certificates.vaultMount }}
+  role: {{ $cluster | quote }}
+  commonName: {{ $cluster | quote }}
+  ttl: 336h
+  expiryOffset: 168h
+  destination:
+    name: argocd-agent-client-tls
+    # Takes over the first certificate, placed by hand.
+    create: true
+    overwrite: true
+    type: kubernetes.io/tls
+{{- end }}

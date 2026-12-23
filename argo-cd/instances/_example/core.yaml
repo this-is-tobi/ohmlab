@@ -118,6 +118,15 @@ apps:
   namespace: ohmlab-system
   syncWave: 11
 
+  # The agent of a remote cluster, with the reduced Argo CD it feeds
+  # (docs/09-topologies/50-remote-clusters.md): for the instance that runs that
+  # cluster's layer, never next to `ohmlab`, the hub's own Argo CD. After
+  # vault-operator, whose VSO gets its certificate.
+- app: argocd-agent
+  enabled: "false"
+  namespace: argocd-system
+  syncWave: 11
+
   # The backups store (docs/10-object-storage.md): a second RustFS of the
   # catalog's rustfs chart, named in instance.yaml's storage.stores. After the
   # controller, whose storage target fills it.

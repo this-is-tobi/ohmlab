@@ -1,0 +1,238 @@
+# The remote side of argocd-agent: a reduced Argo CD, which renders and applies
+# this cluster's Applications, and the agent, which gets them from the hub and
+# reports back. The cluster opens nothing: the agent calls the hub.
+#
+# The hub holds no credential of this cluster, but it decides what runs here:
+# Argo CD applies what the hub sends as cluster-admin. Whoever controls the hub
+# controls this cluster, its Secrets included.
+#
+# Install it in the namespace the hub's Argo CD runs in (argocd-system):
+# Applications keep theirs. It brings the cluster's Argo CD CRDs, so a tenant
+# Argo CD on the same cluster sets `crds.install: false`.
+
+agent:
+  # -- This cluster's name on the hub: the same as in `clusters` there, in
+  # `destination.name`, and in Vault's `spokeClusters`.
+  cluster: ""
+  principal:
+    # -- The hub's `agentPrincipal.host`.
+    host: ""
+    port: 443
+  image:
+    repository: quay.io/argoprojlabs/argocd-agent
+    # -- The hub refuses any other version than its own, and an update comes
+    # through the hub: it must keep the old version (its
+    # `agentPrincipal.image.tag`) until this cluster has the new one. The cluster
+    # then keeps itself in order alone until the hub follows.
+    tag: v0.11.1
+  # -- trace, debug, info, warn or error.
+  logLevel: info
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  # -- What the hub's UI shows of this cluster's live objects, besides the core
+  # ones listed in templates/agent.yaml. Secrets are not among them, except in
+  # Argo CD's own namespace, where the agent writes the repositories' ones. Add
+  # the groups of your own operators.
+  readApiGroups:
+  - acme.cert-manager.io
+  - admissionregistration.k8s.io
+  - apiextensions.k8s.io
+  - apiregistration.k8s.io
+  - apps
+  - argoproj.io
+  - autoscaling
+  - barmancloud.cnpg.io
+  - batch
+  - cert-manager.io
+  - cilium.io
+  - coordination.k8s.io
+  - discovery.k8s.io
+  - gateway.networking.k8s.io
+  - longhorn.io
+  - monitoring.coreos.com
+  - networking.k8s.io
+  - ohmlab.fr
+  - policies.kyverno.io
+  - policy
+  - postgresql.cnpg.io
+  - rbac.authorization.k8s.io
+  - resources.teleport.dev
+  - scheduling.k8s.io
+  - secrets.hashicorp.com
+  - storage.k8s.io
+  - traefik.io
+  - trust.cert-manager.io
+  - upgrade.cattle.io
+  - vault.banzaicloud.com
+  # -- Let the hub's UI restart a workload (a patch of any Deployment,
+  # StatefulSet or DaemonSet). Off, the UI only reads live objects.
+  allowRestart: true
+
+certificates:
+  # -- Get the agent's certificate from the hub's Vault, through this cluster's
+  # VSO. Off, put it in the Secret `argocd-agent-client-tls` yourself (type
+  # kubernetes.io/tls, with the agents' CA in `ca.crt`): that is how a new
+  # cluster starts, since VSO itself arrives through the agent.
+  enabled: true
+  # -- The hub's `agentPrincipal.vaultMount`.
+  vaultMount: pki-agents
+
+# The hub's Vault, for that certificate alone: the cluster's instances may keep
+# their secrets in another Vault.
+hubVault:
+  # -- Its URL as this cluster reaches it.
+  address: ""
+  # -- Its CA (PEM), when it is not a public one.
+  caCert: ""
+  # -- The audience Vault expects (`spokeClusters[].audience` on the hub).
+  audience: vault
+
+# Zero-trust NetworkPolicy for this namespace (templates/networkpolicy.yaml).
+# The agent's own policies are always there.
+networkPolicy:
+  enabled: false
+  egressDeny: true
+  prometheusNamespace: prometheus-stack
+  prometheusScrapePorts: []
+  extraIngress: []
+  extraEgress: []
+
+argo-cd:
+  # The hub's names: both sides then read alike, and the agent finds Redis.
+  fullnameOverride: argocd
+  crds:
+    install: true
+    keep: true
+  configs:
+    cm:
+      # Health is computed here and shown on the hub: keep these rules the
+      # hub's (charts/ohmlab).
+      resource.customizations: |
+        networking.k8s.io/Ingress:
+          health.lua: |
+            hs = {}
+            hs.status = "Healthy"
+            return hs
+        ohmlab.fr/VaultSeed:
+          health.lua: &ohmlab-health |
+            hs = {}
+            if obj.status == nil or obj.status.conditions == nil then
+              hs.status = "Progressing"
+              hs.message = "Waiting for the ohmlab controller"
+              return hs
+            end
+            -- The controller has not looked at this version of the spec yet.
+            if obj.status.observedGeneration ~= nil and obj.metadata.generation ~= nil and obj.status.observedGeneration < obj.metadata.generation then
+              hs.status = "Progressing"
+              hs.message = "Waiting for the ohmlab controller to reconcile the latest spec"
+              return hs
+            end
+            local ready = nil
+            for _, c in ipairs(obj.status.conditions) do
+              if c.type == "Stalled" and c.status == "True" then
+                hs.status = "Degraded"
+                hs.message = c.message
+                return hs
+              end
+              if c.type == "Ready" then ready = c end
+            end
+            if ready == nil then
+              hs.status = "Progressing"
+              hs.message = "Waiting for the ohmlab controller"
+              return hs
+            end
+            if ready.status == "True" then
+              hs.status = "Healthy"
+              hs.message = ready.message
+              return hs
+            end
+            -- Observe-only mode reports drift on purpose; it is not a failure.
+            if ready.reason == "ObserveOnly" then
+              hs.status = "Healthy"
+              hs.message = ready.message
+              return hs
+            end
+            hs.status = "Degraded"
+            hs.message = ready.message
+            return hs
+        # The storage target reports as the vault target does.
+        ohmlab.fr/S3Bucket:
+          health.lua: *ohmlab-health
+  # Nobody signs in here: the hub has the UI, and signs in. Turning the server
+  # on gives this cluster a UI of its own, with its own accounts to protect.
+  server:
+    enabled: false
+  dex:
+    enabled: false
+  notifications:
+    enabled: false
+  # ApplicationSets stay on the hub, which sends the Applications they make. The
+  # chart cannot leave this controller out.
+  applicationSet:
+    replicas: 0
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  redis-ha:
+    enabled: false
+  # A cache: it fills again after a restart.
+  redis:
+    automountServiceAccountToken: false
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+  redisSecretInit:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+  # Cluster-admin on this cluster, as any Argo CD that deploys everything. The
+  # hub has no token for it, but chooses what it applies.
+  controller:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        # The first cache of a full cluster peaks well above its steady state.
+        cpu: 2000m
+        memory: 2Gi
+    metrics:
+      enabled: true
+      serviceMonitor:
+        enabled: true
+  repoServer:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    # Argo CD's own values. The chart's 1s is less than a busy node takes to
+    # answer, and the kubelet then kills the pod in the middle of its work.
+    livenessProbe:
+      timeoutSeconds: 5
+      periodSeconds: 30
+    metrics:
+      enabled: true
+      serviceMonitor:
+        enabled: true
