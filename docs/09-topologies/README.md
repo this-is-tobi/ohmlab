@@ -31,7 +31,7 @@ The cases combine three mechanisms, each with a page of its own: [a remote Vault
 
 ## Vocabulary
 
-- **Instance**: a folder of `argo-cd/instances/`, with its `instance.yaml`, the apps of each tier (`core.yaml`, `tenant.yaml`) and their values. An instance deploys to one cluster, its `destination.server`.
+- **Instance**: a folder of `argo-cd/instances/`, with its `instance.yaml`, the apps of each tier (`core.yaml`, `tenant.yaml`) and their values. An instance deploys to one cluster, its `destination`: the core Argo CD's own by default, another one by its name (`destination.name`, through an agent there) or its API server's URL (`destination.server`).
 - **Tier**: the core (the platform's services) or the tenant (the apps people use). Each tier of an instance is an ApplicationSet with an Argo CD project of its own.
 - **Cluster layer**: the apps every instance of a cluster relies on: cert-manager, the ingress controller, the Vault Secrets Operator, CloudNativePG, Kyverno, monitoring. Their objects are cluster-wide, and such an object has one owner, so one instance per cluster holds them.
 - **Hub**: the instance whose Vault the others read. A **remote instance** names it in `vault.hub` and runs no Vault of its own.
@@ -45,7 +45,7 @@ The cases combine three mechanisms, each with a page of its own: [a remote Vault
 
 | Check | Refuses |
 | --- | --- |
-| `check-app-projects.sh` | an Application whose project allows no destination of its cluster and namespace, and a root manager that reads its chart from a repository of instances alone |
+| `check-app-projects.sh` | an Application whose project allows no destination of its cluster and namespace, or not the repository of its chart or values, and a root manager that reads its chart from a repository of instances alone |
 | `check-shared-clusters.sh` | two Applications on one cluster with one namespace, or one cluster-scoped object |
 | `check-agent-clusters.sh` | a cluster that goes through an agent (`destination.name`) and lacks an end: the hub does not declare it, no `argocd-agent` app runs there, its Vault login or certificate role is missing, or the hub would run another version than the agent it still has to update |
 | `check-vault-access.sh` | an app that cannot log in to its Vault (for a remote instance: the hub's, on its jwt mount) or read its secrets' paths |

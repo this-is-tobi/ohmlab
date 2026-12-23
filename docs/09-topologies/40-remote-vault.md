@@ -91,6 +91,6 @@ vault policy delete <instance>-<app> # once per app
 | --- | --- | --- |
 | Apps on remote clusters | running, restarting with their Secrets, logging in through their own Keycloak | |
 | Secrets | the Vault Secrets Operator keeps the last copy | refresh, rotation, new secrets |
-| Deploys | | all of them: the core Argo CD runs on the hub's cluster |
+| Deploys | a cluster with an agent goes on repairing what it runs ([remote clusters](50-remote-clusters.md#when-something-is-away)) | every change from Git: the core Argo CD runs on the hub's cluster |
 
 Every remote app refreshes its secrets from the hub, so give the hub's Vault three replicas (`vault.size: 3`).
