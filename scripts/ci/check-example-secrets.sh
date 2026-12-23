@@ -6,7 +6,7 @@
 # against VSO's refresh) unless the app's entry leaves VSO its fields.
 #
 # A Secret counts as written by the app when the app renders it, a
-# VaultStaticSecret of the app writes it, a Certificate of the app stores it, a
+# VaultStaticSecret or VaultPKISecret of the app writes it, a Certificate of the app stores it, a
 # CNPG Cluster of the app generates it (<cluster>-app, -superuser, -ca,
 # -server, -replication), or the app creates it at runtime (RUNTIME below).
 # Optional references are not checked.
@@ -28,6 +28,7 @@ EXAMPLE="$ROOT/argo-cd/instances/_example"
 # Secrets an app creates at runtime, by a Job or an operator of its own, rather
 # than renders: "<tier>/<app> <Secret>", one per line.
 RUNTIME='core/ohmlab argocd-redis
+core/argocd-agent argocd-redis
 tenant/argo-cd argocd-redis
 core/prometheus-stack prometheus-stack-kube-prom-admission'
 
@@ -43,7 +44,7 @@ check_stream() {
         def writers:
           [ .[]
             | if .kind == "Secret" then {s: .metadata.name, by: "chart", keys: ((.data // {}) + (.stringData // {}) | keys)}
-              elif .kind == "VaultStaticSecret" then
+              elif .kind == "VaultStaticSecret" or .kind == "VaultPKISecret" then
                 (.spec.destination.transformation // {}) as $t
                 | {s: .spec.destination.name, by: "vso",
                    keys: (if (($t.excludes // []) | index(".*")) != null and $t.templates != null then ($t.templates | keys) else null end)}
@@ -78,7 +79,7 @@ check_stream() {
                 else empty end ),
             ( $w | group_by(.s)[] | select(any(.by == "vso")) | .[0].s as $s
               | ([.[] | select(.by == "vso")] | length) as $n
-              | if $n > 1 then "\($app): Secret \($s) is written by \($n) VaultStaticSecrets, each over the other"
+              | if $n > 1 then "\($app): Secret \($s) is written by \($n) objects of the Vault Secrets Operator, each over the other"
                 elif any(.by == "chart") and (leaves_vso($s) | not) then
                   "\($app): Secret \($s) is rendered by the chart and written by VSO, and Argo CD and VSO rewrite each other: the entry must ignore its data and the fields VSO manages (jqPathExpressions [.data], managedFieldsManagers [vault-secrets-operator])"
                 else empty end ) )' \

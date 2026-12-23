@@ -1,0 +1,9 @@
+apiVersion: v2
+name: argocd-agent
+type: application
+version: 0.1.0
+dependencies:
+- name: argo-cd
+  alias: argo-cd
+  version: 10.20.13
+  repository: https://argoproj.github.io/argo-helm

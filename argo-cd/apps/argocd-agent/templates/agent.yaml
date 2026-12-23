@@ -1,0 +1,243 @@
+{{- $_ := .Values.agent.cluster | required "agent.cluster is required: this cluster's name on the hub" }}
+{{- $host := .Values.agent.principal.host | required "agent.principal.host is required: the hub's agentPrincipal.host" }}
+{{- $argocd := index .Values "argo-cd" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argocd-agent-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+---
+# What the hub's UI can do with live objects, besides the Applications it sends.
+# A request from there names one object, and the agent answers only for objects
+# its Applications own.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argocd-agent-agent
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+rules:
+# No Secrets, and never `*` here, which would hold them.
+- apiGroups: [""]
+  resources:
+  - configmaps
+  - endpoints
+  - events
+  - limitranges
+  - namespaces
+  - nodes
+  - persistentvolumeclaims
+  - persistentvolumes
+  - pods
+  - pods/log
+  - replicationcontrollers
+  - resourcequotas
+  - serviceaccounts
+  - services
+  verbs: [get, list, watch]
+{{- with .Values.agent.readApiGroups }}
+- apiGroups:
+  {{- toYaml . | nindent 2 }}
+  resources: ["*"]
+  verbs: [get, list, watch]
+{{- end }}
+{{- if .Values.agent.allowRestart }}
+- apiGroups: [apps]
+  resources: [deployments, statefulsets, daemonsets]
+  verbs: [patch]
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: argocd-agent-agent
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argocd-agent-agent
+subjects:
+- kind: ServiceAccount
+  name: argocd-agent-agent
+  namespace: {{ .Release.Namespace }}
+---
+# What the hub sends: Applications, their projects, and the repositories
+# (Secrets) and signing keys (a ConfigMap) those use.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-agent-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+rules:
+- apiGroups: [argoproj.io]
+  resources: [applications, appprojects]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [""]
+  resources: [secrets, configmaps]
+  verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-agent-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-agent-agent
+subjects:
+- kind: ServiceAccount
+  name: argocd-agent-agent
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-agent-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+spec:
+  # The hub knows one agent per cluster.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-agent-agent
+      app.kubernetes.io/component: agent
+  template:
+    metadata:
+      labels:
+        {{- include "argocd-agent.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: argocd-agent-agent
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: agent
+        image: {{ printf "%s:%s" .Values.agent.image.repository .Values.agent.image.tag }}
+        args: [agent]
+        env:
+        - name: ARGOCD_AGENT_NAMESPACE
+          valueFrom:
+            fieldRef: {fieldPath: metadata.namespace}
+        - {name: ARGOCD_AGENT_ALLOWED_NAMESPACES, value: {{ .Release.Namespace }}}
+        - {name: ARGOCD_AGENT_LOG_LEVEL, value: {{ .Values.agent.logLevel | quote }}}
+        - {name: ARGOCD_AGENT_METRICS_PORT, value: "8000"}
+        - {name: ARGOCD_AGENT_HEALTH_CHECK_PORT, value: "8002"}
+        # The hub decides what runs here, and knows this cluster by the name in
+        # its certificate.
+        - {name: ARGOCD_AGENT_MODE, value: managed}
+        - {name: ARGOCD_AGENT_CREDS, value: "mtls:any"}
+        - {name: ARGOCD_AGENT_REMOTE_SERVER, value: {{ $host | quote }}}
+        - {name: ARGOCD_AGENT_REMOTE_PORT, value: {{ .Values.agent.principal.port | quote }}}
+        - {name: ARGOCD_AGENT_DESTINATION_BASED_MAPPING, value: "true"}
+        - {name: ARGOCD_AGENT_LABEL_SELECTOR, value: argocd-agent=true}
+        # It follows the certificate in the Secret, and keeps its connection when
+        # a new one comes. The CA it can only read alone, so from a file.
+        - {name: ARGOCD_AGENT_TLS_SECRET_NAME, value: argocd-agent-client-tls}
+        - {name: ARGOCD_AGENT_TLS_ROOT_CA_PATH, value: /app/config/tls/ca.crt}
+        - {name: REDIS_ADDR, value: {{ include "argo-cd.redis.server" (index .Subcharts "argo-cd") | quote }}}
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: argocd-redis, key: auth}
+        ports:
+        - {name: metrics, containerPort: 8000, protocol: TCP}
+        - {name: healthz, containerPort: 8002, protocol: TCP}
+        # /healthz fails while the hub does not answer: a restart would not help,
+        # and this cluster keeps running without it.
+        livenessProbe:
+          tcpSocket: {port: healthz}
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 5
+        readinessProbe:
+          httpGet: {path: /healthz, port: healthz}
+          periodSeconds: 10
+          timeoutSeconds: 5
+        resources:
+          {{- toYaml .Values.agent.resources | nindent 10 }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+        - {name: ca, mountPath: /app/config/tls, readOnly: true}
+      volumes:
+      - name: ca
+        secret:
+          secretName: argocd-agent-client-tls
+          items:
+          - {key: ca.crt, path: ca.crt}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-agent-agent-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: argocd-agent-agent
+    app.kubernetes.io/component: agent
+  ports:
+  - {name: metrics, port: 8000, targetPort: metrics, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: argocd-agent-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-agent-agent
+      app.kubernetes.io/component: agent
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ .Values.networkPolicy.prometheusNamespace | default "prometheus-stack" }}
+    ports:
+    - {protocol: TCP, port: 8000}
+{{- /*
+Argo CD's chart gives Redis a policy that names its clients. Only then: a
+policy on a Redis without one would cut the others off.
+*/}}
+{{- if or (dig "redis" "networkPolicy" "create" false $argocd) (dig "global" "networkPolicy" "create" false $argocd) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: argocd-agent-agent-redis
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "argocd-agent.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "argo-cd.selectorLabels" (dict "context" (index .Subcharts "argo-cd") "name" $argocd.redis.name) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: argocd-agent-agent
+          app.kubernetes.io/component: agent
+    ports:
+    - {protocol: TCP, port: redis}
+{{- end }}

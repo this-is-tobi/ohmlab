@@ -1,0 +1,10 @@
+# The remote side of argocd-agent. The management instance declares this cluster
+# too: `clusters.nonprod.agent` in its ohmlab values, and `nonprod` among the
+# `spokeClusters` of its vault-operator values.
+agent:
+  cluster: nonprod
+  principal:
+    host: agents.example.com
+
+hubVault:
+  address: https://vault.example.com

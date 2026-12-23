@@ -69,6 +69,9 @@ vss() { # vss <destination> <key>...: a VaultStaticSecret writing those keys onl
   printf -- '---\napiVersion: secrets.hashicorp.com/v1beta1\nkind: VaultStaticSecret\nmetadata: {name: vss-%s}\nspec:\n  destination:\n    name: %s\n    create: true\n    transformation:\n      excludeRaw: true\n      excludes: [".*"]\n      templates:\n' "${VSS_NAME:-$d}" "$d"
   for k in "$@"; do printf '        %s: {text: x}\n' "$k"; done
 }
+vpki() { # vpki <destination> [<key>...]: a VaultPKISecret, whole or writing those keys only
+  vss "$@" | sed -e 's/VaultStaticSecret/VaultPKISecret/' -e 's/vss-/vpki-/' -e "$([ $# -gt 1 ] || echo '/transformation:/,$d')"
+}
 cluster() { # cluster <name>: a CNPG Cluster
   printf -- '---\napiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata: {name: %s}\nspec: {instances: 1}\n' "$1"
 }
@@ -94,6 +97,10 @@ data_only='[{"group":"","kind":"Secret","name":"s","jqPathExpressions":[".data"]
 check "no Secret reference at all passes" 0 "kind: ConfigMap"
 check "a key of a Secret the app renders passes" 0 "$(reads s k; secret s k)"
 check "a key a VaultStaticSecret writes passes" 0 "$(reads s k; vss s k)"
+check "a key a VaultPKISecret writes passes" 0 "$(reads s k; vpki s k)"
+check "a certificate a VaultPKISecret stores whole passes" 0 "$(mounts s; vpki s)"
+check "a key a VaultPKISecret does not write is refused" 1 "$(reads s other; vpki s k)"
+check "a VaultPKISecret and a VaultStaticSecret writing one Secret are refused" 1 "$(vss s k; vpki s j)"
 check "a Secret nothing in the app writes is refused" 1 "$(reads s k)"
 check "an optional reference to a missing Secret passes" 0 "$(reads s k optional)"
 check "a key no writer of the Secret sets is refused" 1 "$(reads s other; vss s k)"
