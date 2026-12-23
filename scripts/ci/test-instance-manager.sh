@@ -552,7 +552,6 @@ check "storage-core-homelab: the chart storage-claims, from the default catalog"
   "{\"path\":\"argo-cd/apps/storage-claims\",\"repoURL\":\"$GIT\",\"targetRevision\":\"main\"}" "$(jq -cS '.spec.source | del(.helm)' <<<"$app")"
 check "storage-core-homelab: release storage-core, into ohmlab-system" "storage-core ohmlab-system" \
   "$(jq -r '.spec.source.helm.releaseName + " " + .spec.destination.namespace' <<<"$app")"
-check "storage-core-homelab: retries without limit" "-1" "$(jq -r '.spec.syncPolicy.retry.limit' <<<"$app")"
 check "storage-core-homelab: the chart gets the claims" "ohmlab-vault-operator-vault" \
   "$(jq -r '.spec.source.helm.values | fromjson | .claims["vault-operator"].vault.bucket' <<<"$app")"
 check "storage-core-homelab: and the tier file's apps" '[{"app":"vault-operator","enabled":"true"}]' \
@@ -613,6 +612,16 @@ im storage-core-homelab -f "$work/storage.yaml" --set-json "catalogs=$bundles" -
 check "a bundle default catalog gives the claims chart its repository and version" \
   "{\"path\":\"argo-cd/apps/storage-claims\",\"repoURL\":\"$BUNDLE\",\"targetRevision\":\"0.2.0\"}" \
   "$(yq -o=json -I=0 '.spec.template.spec.source | del(.helm)' "$work/storage-core-homelab.yaml" | jq -cS .)"
+
+# A sync that misses another app's API retries while the core apps come up, and
+# from the latest revision. The tries end: an operation keeps the chart version
+# and the parameters it started with, so one without end would never see a fix.
+for as in core tenant storage-core storage-tenant; do
+  im "$as-homelab" -f "$work/storage.yaml"
+  check "$as-homelab: retries for a while, from the latest revision" \
+    '{"backoff":{"duration":"30s","factor":2,"maxDuration":"3m"},"limit":10,"refresh":true}' \
+    "$(yq -o=json -I=0 '.spec.template.spec.syncPolicy.retry' "$work/$as-homelab.yaml" | jq -cS .)"
+done
 
 # The registry: every cnpg claim's clients name the app's own Postgres cluster.
 n=0

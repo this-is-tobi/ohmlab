@@ -70,11 +70,7 @@ spec:
         - ApplyOutOfSyncOnly=true
         # The S3Bucket CRD or an app's namespace may come later.
         retry:
-          limit: -1
-          backoff:
-            duration: 30s
-            factor: 2
-            maxDuration: 10m
+          {{- include "instance-manager.retry" $ | nindent 10 }}
   syncPolicy:
     preserveResourcesOnDeletion: true
 {{- end }}
