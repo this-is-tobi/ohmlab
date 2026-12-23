@@ -106,13 +106,13 @@ func ResolveChart(e Entry, instanceDir, product, dir string) (Chart, error) {
 	if err != nil {
 		return Chart{}, err
 	}
-	if !exactVersion.MatchString(e.TargetRevision) {
-		return Chart{}, fmt.Errorf("the ohmlab entry of %s needs an exact chart version in targetRevision (got %q)",
-			filepath.Join(instanceDir, "core.yaml"), e.TargetRevision)
-	}
 	chart := e.Chart
 	if chart == "" {
 		chart = "ohmlab"
+	}
+	if !exactVersion.MatchString(e.TargetRevision) {
+		return Chart{}, fmt.Errorf("the %s entry of %s needs an exact chart version in targetRevision (got %q)",
+			chart, filepath.Join(instanceDir, "core.yaml"), e.TargetRevision)
 	}
 	return Chart{Ref: "oci://" + registry + "/" + chart, Version: e.TargetRevision}, nil
 }
