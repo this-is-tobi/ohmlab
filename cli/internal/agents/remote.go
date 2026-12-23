@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -33,6 +34,8 @@ const (
 	renewRequested = "ohmlab.fr/renew-requested"
 )
 
+var errNoAgent = errors.New("no agent runs there")
+
 // poll is the pause between two looks at a cluster.
 var poll = 2 * time.Second
 
@@ -55,6 +58,28 @@ func (r Remote) Cluster(ctx context.Context) (string, error) {
 	return d.Labels[agentName], nil
 }
 
+// Find looks for the agent of a cluster in every namespace, and returns it with
+// the name it goes by.
+func Find(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interface) (Remote, string, error) {
+	all, err := kube.AppsV1().Deployments(metav1.NamespaceAll).List(ctx, metav1.ListOptions{LabelSelector: agentName})
+	if err != nil {
+		return Remote{}, "", fmt.Errorf("look for the agent: %w", err)
+	}
+	var found, names []string
+	for _, d := range all.Items {
+		if d.Name == agentWorkload {
+			found, names = append(found, d.Namespace), append(names, d.Labels[agentName])
+		}
+	}
+	switch len(found) {
+	case 0:
+		return Remote{}, "", errNoAgent
+	case 1:
+		return Remote{Kube: kube, Dynamic: dyn, Namespace: found[0]}, names[0], nil
+	}
+	return Remote{}, "", fmt.Errorf("several agents run there: %s", strings.Join(names, ", "))
+}
+
 // Connected returns nil when the agent talks to the hub, else why not. The
 // agent is ready only while the hub answers it, and its probe sees a change
 // within half a minute.
@@ -63,7 +88,7 @@ func (r Remote) Connected(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list the agent's pods: %w", err)
 	}
-	why := errors.New("no agent runs there")
+	why := errNoAgent
 	for _, p := range pods.Items {
 		if p.DeletionTimestamp != nil {
 			continue
@@ -74,6 +99,32 @@ func (r Remote) Connected(ctx context.Context) error {
 		why = notReady(p)
 	}
 	return why
+}
+
+// StaysConnected waits until the agent has been connected for a whole stretch.
+// One look is not enough: its probe takes time to see that the hub refuses it.
+func (r Remote) StaysConnected(ctx context.Context, stretch time.Duration) error {
+	var since time.Time
+	for {
+		why := r.Connected(ctx)
+		switch now := time.Now(); {
+		case why != nil:
+			since = time.Time{}
+		case since.IsZero():
+			since = now
+		}
+		if why == nil && time.Since(since) >= stretch {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			if why == nil {
+				why = errors.New("the agent is connected, but not for long enough to be sure")
+			}
+			return errors.Join(why, ctx.Err())
+		case <-time.After(poll):
+		}
+	}
 }
 
 func ready(p corev1.Pod) bool {
@@ -173,6 +224,21 @@ func statusOf(o *unstructured.Unstructured) pkiStatus {
 		}
 	}
 	return s
+}
+
+// Serial is the serial number of the certificate VSO last got the agent.
+func (r Remote) Serial(ctx context.Context) (string, error) {
+	return Serial(ctx, r.Dynamic, r.Namespace, ClientSecret)
+}
+
+// Serial is the serial number of the certificate VSO last got, empty before the
+// first.
+func Serial(ctx context.Context, dyn dynamic.Interface, namespace, name string) (string, error) {
+	o, err := dyn.Resource(pkiSecrets).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return "", fmt.Errorf("read the certificate %s/%s: %w", namespace, name, err)
+	}
+	return statusOf(o).serial, nil
 }
 
 // requestRenewal makes VSO get another certificate.

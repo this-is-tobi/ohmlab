@@ -27,7 +27,7 @@ func TestReach(t *testing.T) {
 		"k3s-token":   {items: []string{"k3s-token"}, left: []string{"cluster CA"}},
 		"kubeconfig":  {left: []string{"cluster CA"}},
 	} {
-		items, left, err := Reach(leaked)
+		items, left, err := Reach(leaked, false)
 		if err != nil {
 			t.Errorf("%s: %v", leaked, err)
 		}
@@ -44,11 +44,11 @@ func TestReach(t *testing.T) {
 			}
 		}
 	}
-	_, _, err := Reach("passport")
+	_, _, err := Reach("passport", false)
 	if err == nil {
 		t.Fatal("an unknown word is not an error")
 	}
-	for _, word := range []string{"cloud-key", "vault-root", "unseal-keys", "bundle", "k3s-token", "kubeconfig"} {
+	for _, word := range []string{"cloud-key", "vault-root", "unseal-keys", "bundle", "k3s-token", "remote-cluster", "kubeconfig"} {
 		if !strings.Contains(err.Error(), word) {
 			t.Errorf("the error does not offer %s: %v", word, err)
 		}
@@ -63,7 +63,7 @@ func TestItemsRunInRevocationOrderWhateverTheArguments(t *testing.T) {
 	if _, err := Pick([]string{"vault-root", "door"}); err == nil || !strings.Contains(err.Error(), "door") || !strings.Contains(err.Error(), "unseal-keys") {
 		t.Errorf("error %v, want one naming the unknown item and the known ones", err)
 	}
-	if got := names(Items()); !slices.Equal(got, []string{"cloud-key", "vault-root", "unseal-keys", "k3s-token", "replica-passwords"}) {
+	if got := names(Items()); !slices.Equal(got, []string{"cloud-key", "vault-root", "unseal-keys", "agent-certificates", "k3s-token", "replica-passwords"}) {
 		t.Errorf("order %v", got)
 	}
 }

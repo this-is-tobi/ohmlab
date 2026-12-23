@@ -89,9 +89,13 @@ var removeCmd = &cobra.Command{
 trusted. Deleting it from Git is not enough: Vault's configuration only adds, so
 the cluster would still log in and renew its certificate.
 
-It deletes the cluster's login, role and policy from the hub's Vault, blocks
-every certificate Vault has issued to it, and prints what to delete from Git.
-It changes nothing on the cluster, whose workloads go on running.
+It deletes the cluster's login, role and policy from the hub's Vault, and the
+logins of the instances it runs, blocks every certificate Vault has issued to
+it, and prints what to delete from Git and what else the cluster may know. It
+changes nothing on the cluster, whose workloads go on running.
+
+The hub's principal restarts once, which ends the logins made before: the agents
+of the other clusters are back within a minute or two.
 
 While the hub still declares the cluster it cuts it off all the same, and exits
 non-zero: delete the cluster from Git, let the hub sync, and run it again.
@@ -195,7 +199,7 @@ func remove(ctx context.Context, u *ui.UI, name string, o options) error {
 	if err != nil {
 		return err
 	}
-	r := agents.Remove{Cluster: name, Hub: hub, UI: u, DryRun: o.dryRun, Now: time.Now,
+	r := agents.Remove{Cluster: name, Hub: hub, UI: u, DryRun: o.dryRun, Now: time.Now, Timeout: 5 * time.Minute,
 		Vault: func(ctx context.Context) (*vault.Client, func(), error) {
 			return rotate.Root(ctx, rotate.Env{Kube: hub.Kube, UI: u, Vault: func(ctx context.Context, token string) (*vault.Client, func(), error) {
 				return vaultconn.Open(ctx, hub.Kube, forward, breakglass.VaultNamespace, token)

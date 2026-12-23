@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -96,14 +97,20 @@ func SerialNumber(cert *x509.Certificate) string {
 	return strings.Join(parts, ":")
 }
 
-// HasAuth reports whether an auth method is mounted there.
-func (c *Client) HasAuth(ctx context.Context, mount string) (bool, error) {
+// Auths lists where auth methods are mounted, by name.
+func (c *Client) Auths(ctx context.Context) ([]string, error) {
 	mounts := map[string]any{}
 	if _, err := c.operate(ctx, "list the logins", http.MethodGet, "/v1/sys/auth", nil, &mounts); err != nil {
-		return false, err
+		return nil, err
 	}
-	_, ok := mounts[mount+"/"]
-	return ok, nil
+	var out []string
+	for path := range mounts {
+		if name, ok := strings.CutSuffix(path, "/"); ok {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
 // HasPKIRole reports whether the engine has that role.

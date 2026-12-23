@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"context"
 	"crypto/x509"
 	"fmt"
 	"slices"
@@ -8,15 +9,18 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/this-is-tobi/ohmlab/cli/internal/agents/agentstest"
 	"github.com/this-is-tobi/ohmlab/cli/internal/vault/vaulttest"
 )
 
@@ -107,5 +111,71 @@ func TestBlockAddsToTheListAndDropsNothing(t *testing.T) {
 		if want := fmt.Sprintf("prod, until %s", c.NotAfter.UTC().Format(time.RFC3339)); cm.Data[Fingerprint(c)] != want {
 			t.Errorf("got %q, want %q", cm.Data[Fingerprint(c)], want)
 		}
+	}
+}
+
+func TestEndSessionsWaitsForAPrincipalWithAnotherKey(t *testing.T) {
+	poll = time.Millisecond
+	kube, dyn := fake.NewClientset(), dynamicWith()
+	agentstest.Principal(t, kube, dyn, ns)
+	if err := EndSessions(t.Context(), kube, dyn, ns, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Serial(t.Context(), dyn, ns, agentstest.SigningKey); err != nil || got != "key:02" {
+		t.Errorf("the signing key is %s, %v", got, err)
+	}
+}
+
+// Until the old principal is gone, a login made before still works.
+func TestSessionsAreNotOverBeforeThePrincipalIsReplaced(t *testing.T) {
+	poll = time.Millisecond
+	pod := func(uid string, ready corev1.ConditionStatus) *corev1.Pod {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: uid, Namespace: ns, UID: types.UID(uid), Labels: map[string]string{"app.kubernetes.io/name": principalName}},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: ready}}}}
+	}
+	for name, tc := range map[string]struct {
+		oldLeaves bool
+		fresh     *corev1.Pod
+		want      string
+	}{
+		"nothing restarts it":      {want: "still runs with the old key"},
+		"both run":                 {fresh: pod("new", corev1.ConditionTrue), want: "still runs with the old key"},
+		"the new one is not ready": {oldLeaves: true, fresh: pod("new", corev1.ConditionFalse), want: "not ready"},
+		"no new one comes":         {oldLeaves: true, want: "not ready"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			kube, dyn := fake.NewClientset(pod("old", corev1.ConditionTrue)), dynamicWith(synced(pkiSecret(agentstest.SigningKey, nil), "aa:01", true, ""))
+			dyn.PrependReactor("patch", pkiSecrets.Resource, func(k8stesting.Action) (bool, runtime.Object, error) {
+				if tc.oldLeaves {
+					_ = kube.Tracker().Delete(corev1.SchemeGroupVersion.WithResource("pods"), ns, "old")
+				}
+				if tc.fresh != nil {
+					_ = kube.Tracker().Add(tc.fresh)
+				}
+				return false, nil, nil
+			})
+			vso(t, dyn, agentstest.SigningKey, "aa:02", true, "")
+			ctx, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+			defer stop()
+			if err := EndSessions(ctx, kube, dyn, ns, time.Now()); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want it to say %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// The ones Kubernetes evicted stay listed long after a rollout.
+func TestAPrincipalThatEndedLongAgoIsNotWaitedFor(t *testing.T) {
+	poll = time.Millisecond
+	for _, phase := range []corev1.PodPhase{corev1.PodFailed, corev1.PodSucceeded} {
+		ended := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "evicted", Namespace: ns, UID: "evicted", Labels: map[string]string{"app.kubernetes.io/name": principalName}},
+			Status: corev1.PodStatus{Phase: phase}}
+		kube, dyn := fake.NewClientset(ended), dynamicWith()
+		agentstest.Principal(t, kube, dyn, ns)
+		ctx, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		if err := EndSessions(ctx, kube, dyn, ns, time.Now()); err != nil {
+			t.Errorf("%s: %v", phase, err)
+		}
+		stop()
 	}
 }

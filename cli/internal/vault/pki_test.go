@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -111,7 +112,7 @@ func TestWhatAClusterHasIsDeletedOnceAndForAll(t *testing.T) {
 	c := operator(t, s)
 	has := func() (auth, role bool) {
 		t.Helper()
-		auth, err := c.HasAuth(t.Context(), "jwt-agent-prod")
+		auths, err := c.Auths(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +120,7 @@ func TestWhatAClusterHasIsDeletedOnceAndForAll(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return auth, role
+		return slices.Contains(auths, "jwt-agent-prod"), role
 	}
 	if auth, role := has(); !auth || !role {
 		t.Fatalf("before: login %v, role %v", auth, role)

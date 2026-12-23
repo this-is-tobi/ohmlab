@@ -17,6 +17,8 @@ import (
 type Journal struct {
 	Requested []string `json:"requested"`
 	Done      []string `json:"done,omitempty"`
+	// Clusters are the remote clusters agent-certificates still has to do.
+	Clusters []string `json:"clusters,omitempty"`
 	// Exposed is what leaked, when the run was asked for that way.
 	Exposed []string `json:"exposed,omitempty"`
 	// Owed is set from the first change until a bundle holds what changed.
@@ -35,6 +37,15 @@ func (j *Journal) Add(items []string, exposed string) {
 	j.Done = slices.DeleteFunc(j.Done, func(name string) bool { return slices.Contains(items, name) })
 	if exposed != "" && !slices.Contains(j.Exposed, exposed) {
 		j.Exposed = append(j.Exposed, exposed)
+	}
+}
+
+// AddClusters asks for more remote clusters.
+func (j *Journal) AddClusters(names []string) {
+	for _, name := range names {
+		if !slices.Contains(j.Clusters, name) {
+			j.Clusters = append(j.Clusters, name)
+		}
 	}
 }
 
