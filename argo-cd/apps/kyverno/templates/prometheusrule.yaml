@@ -16,6 +16,8 @@ spec:
         severity: critical
       annotations:
         summary: An image failed signature verification
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#kyvernoimageverificationfailed
+        dashboard_uid: Rg8lWBG7k
         description: >-
           In Enforce mode the pod was not admitted. Check the policy's
           results with kubectl get policyreports -A and the admission
@@ -27,6 +29,8 @@ spec:
         severity: warning
       annotations:
         summary: Kyverno admission reviews are slow (p95 above 2s)
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#kyvernoadmissionslow
+        dashboard_uid: Rg8lWBG7k
         description: >-
           Every pod admission waits on Kyverno. Check the admission
           controllers' CPU and memory, and which policies call out (image
@@ -39,6 +43,8 @@ spec:
         severity: info
       annotations:
         summary: Kyverno denied requests
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#kyvernopolicydenials
+        dashboard_uid: Rg8lWBG7k
         description: >-
           A Deny policy rejected at least one admission in the last 10m;
           the owning controller retries until the resource complies.

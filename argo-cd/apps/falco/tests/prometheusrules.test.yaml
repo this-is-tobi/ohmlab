@@ -18,6 +18,7 @@ tests:
     - exp_labels: {severity: warning, job: falco, pod: falco-abc}
       exp_annotations:
         summary: Falco is not reporting on falco-abc
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#falcodown
         description: A node without a running Falco pod is not watched. Check the pod and its init containers with kubectl -n test describe pod.
 # Dropped syscall events fire after 5m of drops; a flat counter never does.
 - interval: 1m
@@ -36,6 +37,7 @@ tests:
     - exp_labels: {severity: warning, pod: falco-abc}
       exp_annotations:
         summary: Falco dropped syscall events on falco-abc
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#falcoeventsdropped
         description: The node produces more syscalls than Falco reads. Raise the pod's CPU limit or the driver's buffer size (driver.modernEbpf.bufSizePreset).
 # Lost alerts fire after 5m of drops.
 - interval: 1m
@@ -49,6 +51,7 @@ tests:
     - exp_labels: {severity: warning, pod: falco-abc}
       exp_annotations:
         summary: Falco dropped alerts on falco-abc
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#falcooutputsdropped
         description: Rule matches were lost before reaching the output queue. Check the pod's CPU use and the rate of matches on the Falco dashboard.
 # A critical match fires at once; a notice-priority one never does.
 - interval: 1m
@@ -64,4 +67,5 @@ tests:
     - exp_labels: {severity: critical, priority: Critical}
       exp_annotations:
         summary: A Falco rule of priority Critical matched
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#falcohighpriorityrule
         description: Read the events in Loki ({namespace="test"} | json) or the Falco dashboard for the rule, the container and the command.

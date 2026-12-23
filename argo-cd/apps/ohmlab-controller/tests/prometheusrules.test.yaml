@@ -21,6 +21,8 @@ tests:
     - exp_labels: {severity: critical}
       exp_annotations:
         summary: The ohmlab controller is not running
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabcontrollerdown
+        dashboard_uid: ohmlab-controller
         description: "Nothing is lost while it is down: Vault and the apps keep their state. Changes to the custom resources wait for it. Check the Deployments in test."
 # An object that stays not ready for 15m fires; one that recovers does not.
 - interval: 1m
@@ -39,6 +41,8 @@ tests:
     - exp_labels: {severity: warning, target: vault, kind: VaultSeed, namespace: n, name: a}
       exp_annotations:
         summary: An ohmlab object has not been reconciled for 15 minutes
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabobjectnotready
+        dashboard_uid: ohmlab-controller
         description: "Read its conditions: kubectl get vaultseeds,s3buckets -A. RefPending waits for another path, BackendUnavailable and Forbidden are the backend's answer, OwnedByAnother is a path or a key another object holds, a Stalled object waits for its spec to change. For a Certificate of the certificates target, read its events: a listed workload is missing, or the certificate is not issued yet."
 # Three resyncs (30m at the 10m default) without a success is stale.
 - interval: 1m
@@ -55,6 +59,8 @@ tests:
     - exp_labels: {severity: warning, target: vault}
       exp_annotations:
         summary: A target has not reconciled successfully for more than three resyncs
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabreconcilestale
+        dashboard_uid: ohmlab-controller
         description: "The backend is probably unreachable or refusing the controller's login (for the certificates target, the Kubernetes API). See ohmlab_backend_requests_total by result."
 # Backend errors for 10m fire; a lost race (conflict) never does.
 - interval: 1m
@@ -70,6 +76,8 @@ tests:
     - exp_labels: {severity: warning, target: vault}
       exp_annotations:
         summary: Requests from the ohmlab controller to a backend fail
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabbackenderrors
+        dashboard_uid: ohmlab-controller
         description: "Errors that are neither a lost compare-and-set nor a refused policy: Vault or a store is down, sealed or unreachable. For the certificates target, read the controller's log: the API server, or its admission policy, refused a workload update."
 - interval: 1m
   input_series:
@@ -91,6 +99,8 @@ tests:
     - exp_labels: {severity: warning, target: vault}
       exp_annotations:
         summary: A backend refuses the ohmlab controller
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabbackendforbidden
+        dashboard_uid: ohmlab-controller
         description: "The policy of the controller's role does not allow something an object declares, for example a path outside platforms/+/+/*. For the certificates target, its RBAC does not cover a listed workload."
 # A sustained write rate is a loop; a few writes are not.
 - interval: 1m
@@ -104,6 +114,8 @@ tests:
     - exp_labels: {severity: critical, target: vault}
       exp_annotations:
         summary: The ohmlab controller keeps writing to a backend
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabwriteloop
+        dashboard_uid: ohmlab-controller
         description: "More than one data write every ten seconds for fifteen minutes. Another writer is probably undoing the controller's work. Set observeOnly on the target and look at the audit log."
 - interval: 1m
   input_series:
@@ -128,6 +140,8 @@ tests:
     - exp_labels: {severity: warning, target: vault, kind: VaultSeed}
       exp_annotations:
         summary: The installed CRD and the controller image disagree on the API revision
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabcrdrevisionmismatch
+        dashboard_uid: ohmlab-controller
         description: "The catalog and the image pin were released apart. A custom resource may use a new field only after the image pin includes it."
 # A workload rolled three times within an hour is a loop; twice is not.
 - interval: 10m
@@ -143,6 +157,8 @@ tests:
     - exp_labels: {severity: critical, target: certificates, namespace: gitea, kind: Deployment, name: gitea}
       exp_annotations:
         summary: The ohmlab controller keeps restarting a workload
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabrestartloop
+        dashboard_uid: ohmlab-controller
         description: "Deployment gitea/gitea was rolled more than twice in an hour. Something probably removes or changes its ohmlab.fr/certificate-revision pod-template annotation, or its Certificate is issued again and again: look at the workload's managedFields and the Certificate's events."
 # A store's volume above 75% for 15m warns, above 85% for 5m is critical; a
 # volume outside the stores' namespaces never alerts here.
@@ -166,6 +182,8 @@ tests:
     - exp_labels: {severity: warning, namespace: rustfs-backups, persistentvolumeclaim: data-rustfs-0}
       exp_annotations:
         summary: A store's volume is more than 75% full
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabstorefilling
+        dashboard_uid: ohmlab-controller
         description: "rustfs-backups/data-rustfs-0 holds a store's objects. The bucket quotas bound what apps write, so a store that fills holds more than its quotas allow for: compare ohmlab_storage_bucket_quota_bytes with the volume, then expand the volume online or lower a quota."
   - eval_time: 20m
     alertname: OhmlabStoreFull
@@ -183,6 +201,8 @@ tests:
     - exp_labels: {severity: critical, namespace: rustfs-backups, persistentvolumeclaim: data-rustfs-0}
       exp_annotations:
         summary: A store's volume is more than 85% full
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabstorefull
+        dashboard_uid: ohmlab-controller
         description: "rustfs-backups/data-rustfs-0: a full store refuses every write, and the backups that land in it stop. Expand the volume now; the apps keep running."
 - interval: 1m
   input_series:
@@ -218,6 +238,8 @@ tests:
     - exp_labels: {severity: warning, bucket: ohmlab-gitea-pg}
       exp_annotations:
         summary: A bucket is above 80% of its quota
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabbucketnearquota
+        dashboard_uid: ohmlab-controller
         description: "Bucket ohmlab-gitea-pg: its store refuses the writes beyond the quota. The producer's pruning (a retention policy, a backup job's retention) may have stopped, or the quota is too small for it."
 # The quotas of a store above 80% of its capacity for 15m warn. A bucket two
 # controller pods expose during a rollout counts once.
@@ -244,6 +266,8 @@ tests:
     - exp_labels: {severity: warning, store: backups}
       exp_annotations:
         summary: A store's quotas exceed 80% of its capacity
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabstorageovercommitted
+        dashboard_uid: ohmlab-controller
         description: "Store backups: the sum of its bucket quotas is above 80% of its volume, so the buckets could fill it before their quotas stop them. Expand the store's volume and its capacity, or lower a quota."
 # The store's logs volume holds no store data: no store alert, full or not.
 - interval: 1m
@@ -281,6 +305,8 @@ tests:
     - exp_labels: {severity: warning, namespace: gitea}
       exp_annotations:
         summary: A Postgres cluster has no base backup of the last day
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabpostgresbackupstale
+        dashboard_uid: ohmlab-controller
         description: "The newest base backup of the cluster in gitea is more than 26 hours old. Look at its ObjectStore's status and at the plugin-barman-cloud sidecar of its instance pods."
 # WAL archiving whose last failure is newer than its last archive warns after
 # 15m; a failure older than the last archive is quiet.
@@ -304,6 +330,8 @@ tests:
     - exp_labels: {severity: warning, namespace: gitea}
       exp_annotations:
         summary: A Postgres cluster fails to archive its WAL
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabwalarchivingfailing
+        dashboard_uid: ohmlab-controller
         description: "The cluster in gitea failed to archive a WAL segment after its last success, so a recovery cannot reach past that point. Look at its ObjectStore's status and at the plugin-barman-cloud sidecar of its instance pods."
 # A Vault snapshot CronJob that last succeeded more than 26 hours ago warns
 # after 30m; another CronJob never alerts here.
@@ -323,6 +351,8 @@ tests:
     - exp_labels: {severity: warning, namespace: vault-operator-system, cronjob: backup-vault-snapshot}
       exp_annotations:
         summary: Vault has no snapshot of the last day
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabvaultsnapshotstale
+        dashboard_uid: ohmlab-controller
         description: "vault-operator-system/backup-vault-snapshot has not succeeded in more than 26 hours, counted from its creation if it never did. Look at the logs of its last Job."
 # A Vault snapshot CronJob that never succeeded has no last success: it warns
 # 26 hours after its creation; one that succeeded since is quiet.
@@ -344,4 +374,6 @@ tests:
     - exp_labels: {severity: warning, namespace: vault-operator-system, cronjob: backup-vault-snapshot}
       exp_annotations:
         summary: Vault has no snapshot of the last day
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabvaultsnapshotstale
+        dashboard_uid: ohmlab-controller
         description: "vault-operator-system/backup-vault-snapshot has not succeeded in more than 26 hours, counted from its creation if it never did. Look at the logs of its last Job."

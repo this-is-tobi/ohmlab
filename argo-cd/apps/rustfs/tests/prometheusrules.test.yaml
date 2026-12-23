@@ -20,6 +20,7 @@ tests:
     - exp_labels: {severity: warning, deployment_environment_name: test}
       exp_annotations:
         summary: The RustFS in test has stopped pushing metrics
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#rustfsmetricsabsent
         description: "No metrics of the RustFS in test reached Prometheus for 15m. Check its pod, then Alloy's OTLP receiver (otelcol_receiver_* metrics) and the rustfs to Alloy network policy. Its metrics count only while its RUSTFS_OBS_ENVIRONMENT is its namespace: an extraEnv list that replaces the chart's keeps that entry."
 # Still pushing at 30m: never fires.
 - interval: 1m
@@ -45,6 +46,7 @@ tests:
     - exp_labels: {severity: warning, deployment_environment_name: test}
       exp_annotations:
         summary: The RustFS in test has stopped pushing metrics
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#rustfsmetricsabsent
         description: "No metrics of the RustFS in test reached Prometheus for 15m. Check its pod, then Alloy's OTLP receiver (otelcol_receiver_* metrics) and the rustfs to Alloy network policy. Its metrics count only while its RUSTFS_OBS_ENVIRONMENT is its namespace: an extraEnv list that replaces the chart's keeps that entry."
 # The cloud replica copies hourly from 05:40 to 23:40 UTC: a last success 6
 # hours old is quiet, one over 7 hours old fires after 15m; another namespace's
@@ -65,6 +67,7 @@ tests:
     - exp_labels: {severity: warning, namespace: test, cronjob: ci-replica}
       exp_annotations:
         summary: The cloud replica of the store in test is more than 7 hours old
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabreplicastale
         description: "test/ci-replica has not succeeded in more than 7 hours, counted from its creation if it never did. Look at the logs of its last Job: a bucket missing from the store or that it refused to shrink, a missing Secret, or the cloud's answer."
 # A replica job that never succeeded counts from its creation.
 - interval: 1m
@@ -81,4 +84,5 @@ tests:
     - exp_labels: {severity: warning, namespace: test, cronjob: ci-replica}
       exp_annotations:
         summary: The cloud replica of the store in test is more than 7 hours old
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabreplicastale
         description: "test/ci-replica has not succeeded in more than 7 hours, counted from its creation if it never did. Look at the logs of its last Job: a bucket missing from the store or that it refused to shrink, a missing Secret, or the cloud's answer."

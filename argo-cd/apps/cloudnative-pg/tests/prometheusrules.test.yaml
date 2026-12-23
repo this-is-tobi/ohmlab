@@ -20,6 +20,8 @@ tests:
     - exp_labels: {severity: warning, namespace: gitea, pod: gitea-pg-cluster-1}
       exp_annotations:
         summary: PostgreSQL WAL archiving is failing
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#cnpgwalarchivingfailing
+        dashboard_uid: cloudnative-pg
         description: The last archive attempt failed after the last success, so point-in-time recovery stops at that point. Check the barman-cloud plugin logs and the ObjectStore credentials.
 # Above 300M transactions for 30m fires; a young database never does.
 - interval: 1m
@@ -35,4 +37,6 @@ tests:
     - exp_labels: {severity: warning, namespace: gitea, pod: gitea-pg-cluster-1, datname: gitea}
       exp_annotations:
         summary: A PostgreSQL database is approaching transaction-ID wraparound
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#cnpgxidwraparound
+        dashboard_uid: cloudnative-pg
         description: Its oldest unfrozen transaction is over 300M transactions old (PostgreSQL stops accepting writes near 2.1B). Look for a long-running transaction or a stuck autovacuum.

@@ -18,6 +18,8 @@ tests:
     - exp_labels: {severity: warning}
       exp_annotations:
         summary: No bouncer has fetched the CrowdSec decisions for 45m
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecbouncernotpolling
+        dashboard_uid: crowdsec
         description: LAPI is up but nothing asks it for decisions, so the bans it holds are not enforced. Check the Traefik bouncer plugin and its path to LAPI.
 - interval: 1m
   input_series:
@@ -58,6 +60,8 @@ tests:
     - exp_labels: {severity: warning, namespace: test, pod: ci-lapi-old}
       exp_annotations:
         summary: CrowdSec has not refreshed the community blocklist for 6h
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdseccapipullstale
+        dashboard_uid: crowdsec
         description: Local detection and the lists already loaded keep working, but the community blocklist ages. Check LAPI's egress to the Central API.
 # Dropped decisions fire; a queue that drops nothing never does.
 - interval: 1m
@@ -74,6 +78,8 @@ tests:
     - exp_labels: {severity: warning}
       exp_annotations:
         summary: CrowdSec is dropping decisions after an overflow
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecdecisionsdropped
+        dashboard_uid: crowdsec
         description: The post-overflow queue is full, so detections are not turned into alerts or bans. Look at the agent and LAPI load.
 - interval: 1m
   input_series:
@@ -98,6 +104,8 @@ tests:
     - exp_labels: {severity: warning, job: crowdsec-gateway-engine, instance: "gateway.test:6060"}
       exp_annotations:
         summary: The gateway's CrowdSec engine is not reachable
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecgatewayenginedown
+        dashboard_uid: crowdsec-gateway
         description: Prometheus cannot scrape the engine on gateway.test:6060. Its detection and blocklist refresh may have stopped; check the container on the gateway and the published metrics port.
 - interval: 1m
   input_series:
@@ -122,6 +130,8 @@ tests:
     - exp_labels: {severity: warning, job: crowdsec-gateway-bouncer, instance: "gateway.test:60601"}
       exp_annotations:
         summary: The gateway's firewall bouncer is not reachable
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecgatewaybouncerdown
+        dashboard_uid: crowdsec-gateway
         description: "Prometheus cannot scrape the bouncer on gateway.test:60601. If it stopped, nothing is dropped at the gateway: check the crowdsec-firewall-bouncer service."
 - interval: 1m
   input_series:
@@ -149,6 +159,8 @@ tests:
     - exp_labels: {severity: warning}
       exp_annotations:
         summary: The gateway's firewall bouncer holds no banned IP
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecgatewayblocklistempty
+        dashboard_uid: crowdsec-gateway
         description: The bouncer runs but has no decisions to enforce. Check that the gateway engine is up and that the bouncer's API key is still valid.
 - interval: 1m
   input_series:
@@ -181,6 +193,8 @@ tests:
     - exp_labels: {severity: warning}
       exp_annotations:
         summary: The gateway has not refreshed the community blocklist for 6h
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecgatewaycapipullstale
+        dashboard_uid: crowdsec-gateway
         description: Bans already loaded stay enforced, but the blocklist ages. Check the gateway's access to the Central API.
 - interval: 1m
   input_series:

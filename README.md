@@ -26,6 +26,7 @@ __Table of Contents__ *- md sources*:
 - [Controller](./docs/08-controller.md)
 - [Topologies](./docs/09-topologies/README.md)
 - [Object storage](./docs/10-object-storage.md)
+- [Alerts](./docs/11-alerts.md)
 
 ## Quickstart
 

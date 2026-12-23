@@ -22,6 +22,8 @@ spec:
         severity: critical
       annotations:
         summary: CrowdSec LAPI has no available replicas
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdseclapidown
+        dashboard_uid: crowdsec
         description: No decisions are being made or served — detection and enforcement are both blind.
     - alert: CrowdsecAgentDown
       expr: {{ $agentUp }} == 0
@@ -30,6 +32,8 @@ spec:
         severity: critical
       annotations:
         summary: CrowdSec agent has no available replicas
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecagentdown
+        dashboard_uid: crowdsec
         description: >-
           No Traefik log is parsed, so no new attack is detected. If the
           agent logs "machine not found", LAPI auto-deleted its registration
@@ -50,6 +54,8 @@ spec:
         severity: warning
       annotations:
         summary: CrowdSec agent has read no Traefik log line from Loki for 45m
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecagentblind
+        dashboard_uid: crowdsec
         description: >-
           The agent is running but the Traefik -> Alloy -> Loki -> agent log
           path is broken somewhere, so no attack is detected. Check Loki
@@ -68,6 +74,8 @@ spec:
         severity: warning
       annotations:
         summary: No heartbeat from the CrowdSec agent has reached LAPI for 45m
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecagentnotreporting
+        dashboard_uid: crowdsec
         description: >-
           The agent pod is up but LAPI isn't receiving its heartbeats, so
           its alerts can't be pushed either. If the agent logs "machine not
@@ -86,6 +94,8 @@ spec:
         severity: warning
       annotations:
         summary: No bouncer has fetched the CrowdSec decisions for 45m
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecbouncernotpolling
+        dashboard_uid: crowdsec
         description: >-
           LAPI is up but nothing asks it for decisions, so the bans it holds
           are not enforced. Check the Traefik bouncer plugin and its path to
@@ -101,6 +111,8 @@ spec:
         severity: warning
       annotations:
         summary: CrowdSec has not refreshed the community blocklist for 6h
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdseccapipullstale
+        dashboard_uid: crowdsec
         description: >-
           Local detection and the lists already loaded keep working, but the
           community blocklist ages. Check LAPI's egress to the Central API.
@@ -111,6 +123,8 @@ spec:
         severity: warning
       annotations:
         summary: CrowdSec is dropping decisions after an overflow
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecdecisionsdropped
+        dashboard_uid: crowdsec
         description: >-
           The post-overflow queue is full, so detections are not turned into
           alerts or bans. Look at the agent and LAPI load.
@@ -126,6 +140,8 @@ spec:
         severity: warning
       annotations:
         summary: The gateway's CrowdSec engine is not reachable
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecgatewayenginedown
+        dashboard_uid: crowdsec-gateway
         description: >-
           Prometheus cannot scrape the engine on {{ "{{ $labels.instance }}" }}.
           Its detection and blocklist refresh may have stopped; check the
@@ -141,6 +157,8 @@ spec:
         severity: warning
       annotations:
         summary: The gateway has not refreshed the community blocklist for 6h
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecgatewaycapipullstale
+        dashboard_uid: crowdsec-gateway
         description: >-
           Bans already loaded stay enforced, but the blocklist ages. Check the
           gateway's access to the Central API.
@@ -153,6 +171,8 @@ spec:
         severity: warning
       annotations:
         summary: The gateway's firewall bouncer is not reachable
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecgatewaybouncerdown
+        dashboard_uid: crowdsec-gateway
         description: >-
           Prometheus cannot scrape the bouncer on {{ "{{ $labels.instance }}" }}. If it
           stopped, nothing is dropped at the gateway: check the
@@ -169,6 +189,8 @@ spec:
         severity: warning
       annotations:
         summary: The gateway's firewall bouncer holds no banned IP
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#crowdsecgatewayblocklistempty
+        dashboard_uid: crowdsec-gateway
         description: >-
           The bouncer runs but has no decisions to enforce. Check that the
           gateway engine is up and that the bouncer's API key is still valid.
