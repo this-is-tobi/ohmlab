@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # End to end test of a remote cluster that goes through argocd-agent, on two
-# kind clusters and with this checkout's charts:
+# kind clusters, with this checkout's charts and its CLI:
 #
 # - the hub: Argo CD and the principal (charts/ohmlab, installed as `ohmlab
 #   bootstrap` does, first without VSO and then with it), VSO, and a Vault dev
 #   server configured by bank-vaults from what the vault-operator chart renders;
-# - the remote: nothing at first but the argocd-agent app and a certificate
-#   placed by hand. Everything else comes from the hub, VSO included.
+# - the remote: empty until `ohmlab cluster add`, which installs the argocd-agent
+#   app with a first certificate. Everything else comes from the hub, VSO included.
 #
 # Two git repositories, served next to the clusters: the product (public) and
 # the instances (private), whose password reaches the remote from the hub's
@@ -17,7 +17,7 @@
 #
 # Environment:
 #   KEEP   set to keep the clusters afterwards (their kubeconfig is printed)
-# Needs kind, docker, kubectl, helm, git, yq, jq, curl and openssl.
+# Needs go, kind, docker, kubectl, helm 4, git, yq, jq, curl and openssl.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -90,6 +90,15 @@ expect() {
   local label="$1"; shift
   if within "$@"; then pass "$label"; else fail "$label"; fi
 }
+
+# hub_cli <command...>: the CLI, on the hub. It writes in no folder of the user.
+hub_cli() { HOME="$work/home" XDG_CONFIG_HOME="$work/home" "$work/ohmlab" "$@" --kubeconfig "$KUBECONFIG" --context "kind-$HUB" </dev/null >"$work/said" 2>&1; }
+# cluster_add <name>: with this checkout's charts and the test's instances.
+# An app that arrives before its project waits up to three minutes, and VSO and
+# the agent's own app can do so in turn.
+cluster_add() { hub_cli cluster add "$1" --cluster-context "kind-$REMOTE" --instances "$INSTANCES_DIR" --instance hub --product "$ROOT" --timeout 10m --yes; }
+# said: the last things the CLI said.
+said() { tail -4 "$work/said" | cut -c1-600; }
 
 # The product as an adopter's Argo CD reads it, with the charts' dependencies,
 # and an app small enough to look at.
@@ -264,6 +273,7 @@ for app in vault-operator argocd-agent; do
   [ -d "$ROOT/argo-cd/apps/$app/charts" ] || helm dependency build "$ROOT/argo-cd/apps/$app" >/dev/null || die "the dependencies of $app"
 done
 [ -d "$ROOT/charts/ohmlab/charts" ] || helm dependency build "$ROOT/charts/ohmlab" >/dev/null || die "the dependencies of ohmlab"
+(cd "$ROOT/cli" && go build -o "$work/ohmlab" .) || die "the CLI builds"
 # One kubeconfig each while they are created side by side: kind locks the file.
 pids=()
 for c in "$HUB" "$REMOTE"; do
@@ -290,7 +300,7 @@ repository product
 repository instances
 docker rm -fv "$GIT" >/dev/null 2>&1
 docker run -d --name "$GIT" --network kind -v "$work/served:/served:ro" "$GIT" >/dev/null || die "the git server"
-for k in h r; do $k create namespace "$NS" >/dev/null; done
+h create namespace "$NS" >/dev/null
 h create namespace "$NS_VAULT" >/dev/null
 pass "two clusters and a git server"
 
@@ -312,7 +322,7 @@ metadata: {name: vault, namespace: $NS_VAULT}
 spec:
   selector: {matchLabels: {app: vault}}
   template:
-    metadata: {labels: {app: vault}}
+    metadata: {labels: {app: vault, app.kubernetes.io/name: vault}}
     spec:
       serviceAccountName: vault
       containers:
@@ -328,6 +338,12 @@ spec:
   type: NodePort
   selector: {app: vault}
   ports: [{port: 8200, nodePort: $VAULT_PORT}]
+---
+# Where bank-vaults keeps the root token, which the CLI reads.
+apiVersion: v1
+kind: Secret
+metadata: {name: vault-unseal-keys, namespace: $NS_VAULT}
+stringData: {vault-root: root, vault-unseal-0: a-dev-server-has-none}
 YAML
 # The instance's manager gives every app its parameters, as on a real hub.
 INSTANCES_DIR="$work/instances/argo-cd/instances"
@@ -396,23 +412,19 @@ h -n "$NS" annotate applicationset manager argocd.argoproj.io/application-set-re
 h -n "$NS" create service nodeport e2e-agents --tcp=443:8443 --node-port="$AGENTS_PORT" --dry-run=client -o json \
   | jq '.spec.selector = {"app.kubernetes.io/name": "argocd-agent-principal", "app.kubernetes.io/component": "principal"}' | h apply -f - >/dev/null
 
-step "the remote, with a first certificate placed by hand"
-# issue <file prefix>: a client certificate of 24 h for prod, in $work.
-issue() {
-  vexec write -format=json pki-agents/issue/prod common_name=prod ttl=24h >"$work/$1.json" || return 1
-  jq -r .data.certificate "$work/$1.json" >"$work/$1.crt"; jq -r .data.private_key "$work/$1.json" >"$work/$1.key"; jq -r .data.issuing_ca "$work/$1.json" >"$work/$1.ca"
-}
-issue first || die "Vault issues the first certificate"
-r -n "$NS" create secret generic argocd-agent-client-tls --type=kubernetes.io/tls \
-  --from-file=tls.crt="$work/first.crt" --from-file=tls.key="$work/first.key" --from-file=ca.crt="$work/first.ca" >/dev/null
-args=()
-app_args "$INSTANCES_DIR/prod/values/core/argocd-agent.yaml" || die "prod's instance-manager"
-helm --kube-context "kind-$REMOTE" upgrade --install argocd-agent "$ROOT/argo-cd/apps/argocd-agent" -n "$NS" "${args[@]}" \
-  --set certificates.enabled=false --wait --timeout 5m >/dev/null 2>"$work/err" || die "the agent's app installs: $(why)"
-pass "the agent's app installs on an empty cluster"
+step "a cluster Git does not know"
+if cluster_add staging; then fail "the CLI adds a cluster Git does not know"; else pass "it is not added"; fi
+key=$(docker exec "$REMOTE-control-plane" sed -n 2p /etc/kubernetes/pki/sa.pub)
+if grep -q 'values/core/ohmlab.yaml' "$work/said" && grep -q 'spokeClusters' "$work/said" && grep -qF "$key" "$work/said"; then pass "the CLI prints what to commit, the cluster's public key filled in"; else fail "the CLI prints what to commit: $(said)"; fi
+same "nothing is written to Git" "" "$(git -C "$work/instances" status --porcelain)"
+same "nor to the cluster" "" "$(r get namespace "$NS" -o name 2>/dev/null)"
+
+step "ohmlab cluster add"
+cluster_add prod || { fail "the CLI adds the remote: $(said)"; dump; exit 1; }
+pass "the CLI adds the remote, empty until then"
 agent_pod() { r -n "$NS" get pods -l app.kubernetes.io/name=argocd-agent-agent -o json | jq -r '.items[0] | "\(.metadata.name) \(.status.containerStatuses[0].restartCount)"'; }
 connected() { r -n "$NS" get --raw "/api/v1/namespaces/$NS/pods/$(agent_pod | cut -d' ' -f1):8002/proxy/healthz"; }
-expect "the agent connects" 90 connected
+expect "the agent is connected" 5 connected
 first_pod=$(agent_pod)
 
 step "what the hub sends"
@@ -426,15 +438,17 @@ expect "an app runs on the remote, its values from the private repository" 300 g
 expect "the hub shows it Synced and Healthy" 90 app_is h prod-probe Synced Healthy
 same "the hub deploys nothing itself" "" "$(h get namespace prod-probe -o name 2>/dev/null)"
 
-step "VSO arrives through the agent and takes the certificate over"
+step "VSO arrived through the agent and took the certificate over"
 certificate() { r -n "$NS" get secret argocd-agent-client-tls -o jsonpath='{.data.tls\.crt}' | base64 -d; }
-renewed() { [ -n "$(certificate)" ] && [ "$(certificate)" != "$(cat "$work/first.crt")" ]; }
 expect "VSO runs on the remote" 180 app_is h prod-vault-operator Synced Healthy
-expect "the certificate placed by hand is replaced" 180 renewed
-same "the new one is for two weeks" yes "$(certificate | openssl x509 -checkend $((13 * 86400)) -noout >/dev/null && echo yes)"
+same "the certificate is VSO's, for two weeks" yes "$(certificate | openssl x509 -checkend $((13 * 86400)) -noout >/dev/null && echo yes)"
 expect "the hub shows the agent's own app Synced and Healthy" 120 app_is h prod-argocd-agent Synced Healthy
 expect "the agent is connected" 30 connected
 same "the agent took it without a restart" "$first_pod" "$(agent_pod)"
+before=$(certificate)
+cluster_add prod || fail "the CLI adds it again: $(said)"
+same "added again, it keeps its certificate" "$before" "$(certificate)"
+same "and its pod" "$first_pod" "$(agent_pod)"
 
 step "what each side may do"
 h -n "$NS" port-forward svc/argocd-server 18443:443 >/dev/null 2>&1 &
@@ -444,12 +458,16 @@ within 30 curl -skf -o /dev/null https://127.0.0.1:18443/healthz
 h -n "$NS" get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d | jq -Rs '{username: "admin", password: .}' \
   | curl -sk -H 'Content-Type: application/json' -d @- https://127.0.0.1:18443/api/v1/session | jq -r '"header = \"Authorization: Bearer \(.token)\""' >"$work/session"
 # live <kind> <group>: the HTTP status and body of the live object `probe`, as the hub's UI asks for it.
-live() { curl -sk -K "$work/session" -w '\n%{http_code}' "https://127.0.0.1:18443/api/v1/applications/prod-probe/resource?namespace=prod-probe&resourceName=probe&version=v1&group=$2&kind=$1"; }
+# A request the principal loses as an agent reconnects gets no answer for a
+# minute: ask again, as whoever reads the page does.
+live() { curl -sk -m 10 -K "$work/session" -w '\n%{http_code}' "https://127.0.0.1:18443/api/v1/applications/prod-probe/resource?namespace=prod-probe&resourceName=probe&version=v1&group=$2&kind=$1"; }
 live_deployment() { local out; out=$(live Deployment apps); [ "$(tail -1 <<<"$out")" = 200 ] && grep -q "$BUSYBOX_IMAGE" <<<"$out"; }
-expect "the hub's UI reads a live object of the remote" 60 live_deployment
+# ui <label>: the hub's UI reads the remote, or what it answers instead.
+ui() { if within 60 live_deployment; then pass "$1"; else fail "$1: $(live Deployment apps | tr '\n' ' ' | cut -c1-400)"; fi; }
+ui "the hub's UI reads a live object of the remote"
 same "from the argocd-server that started before the principal" "$(cat "$work/server")" "$(server_pod)"
-out=$(live Secret "")
-if [ "$(tail -1 <<<"$out")" != 200 ] && ! grep -q "$(printf hidden | base64)" <<<"$out"; then pass "it cannot read a Secret there"; else fail "it reads a Secret of the remote"; fi
+secret_refused() { [ "$(live Secret "" | tail -1)" = 403 ]; }
+expect "it cannot read a Secret there" 60 secret_refused
 
 refused() { h -n "$NS" get application prod-stray -o json | jq -e 'any(.status.conditions[]?; .message | test("do not match any of the allowed destinations"))'; }
 expect "an app outside its project's namespaces is refused, and the hub says so" 90 refused
@@ -493,7 +511,66 @@ expect "the agent comes back" 180 connected
 r -n prod-probe delete deployment probe >/dev/null
 healed() { [ "$(uid r prod-probe deployment probe)" != "$workload" ] && app_is h prod-probe Synced Healthy; }
 expect "and the hub sees the remote again" 120 healed
-expect "its UI too" 60 live_deployment
+ui "its UI too"
+
+step "ohmlab rotate agent-certificates"
+# issue <file>: a client certificate for prod, as whoever was there could get one.
+issue() { vexec write -format=json pki-agents/issue/prod common_name=prod ttl=24h | jq -r '.data | .certificate, .private_key' >"$work/$1"; }
+# byte <n>, field <number> <text>: a protobuf message, piece by piece.
+byte() { printf "\\$(printf %03o "$1")"; }
+field() {
+  byte $(($1 * 8 + 2))
+  if [ ${#2} -lt 128 ]; then byte ${#2}; else byte $((${#2} % 128 + 128)); byte $((${#2} / 128)); fi
+  printf %s "$2"
+}
+# ask <file> <method>: the gRPC status the principal answers the holder of that
+# certificate. The message comes on stdin.
+ask() {
+  local size
+  cat >"$work/message"
+  size=$(wc -c <"$work/message")
+  docker exec -i "$REMOTE-control-plane" sh -c 'cat >/tmp/client.pem' <"$work/$1"
+  { byte 0; byte 0; byte 0; byte $((size / 256)); byte $((size % 256)); cat "$work/message"; } |
+    docker exec -i "$REMOTE-control-plane" curl -sk -m 10 --http2 --cert /tmp/client.pem -H 'content-type: application/grpc' -H 'te: trailers' \
+      -D /tmp/answer -o /tmp/logins --data-binary @- "https://$HUB_HOST:$AGENTS_PORT/authapi.Authentication/$2"
+  docker exec "$REMOTE-control-plane" sed -n 's/\r$//; s/^grpc-status: //p' /tmp/answer
+}
+# The principal looks at its blocklist first, then asks who it lets in for
+# their version (3), and refuses the others (16).
+login() { { field 1 mtls; field 3 managed; if [ -n "${2:-}" ]; then field 4 "$2"; fi; field 5 "$NS"; } | ask "$1" Authenticate; }
+answers() { [ "$("${@:2}")" = "$1" ]; }
+renew_login() { field 1 "$(cat "$work/stolen-login")" | ask stolen.pem RefreshToken; }
+rotate() { hub_cli rotate agent-certificates --cluster prod --yes "$@"; }
+hub_serial() { h -n "$NS" get vaultpkisecret cluster-prod -o jsonpath='{.status.serialNumber}'; }
+issue stolen.pem
+expect "a certificate nobody saw is good" 10 answers 3 login stolen.pem
+expect "and logs in" 10 answers 0 login stolen.pem "$(yq '.agentPrincipal.image.tag | sub("^v", "")' "$ROOT/charts/ohmlab/values.yaml")"
+docker exec "$REMOTE-control-plane" grep -aoE 'eyJ[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2}' /tmp/logins | tail -1 >"$work/stolen-login"
+expect "that login renews itself" 10 answers 0 renew_login
+before=$(certificate) hub_before=$(hub_serial) first_pod=$(agent_pod)
+rotate --cluster-context "kind-$REMOTE" || fail "the CLI replaces the certificates: $(said)"
+if [ "$(certificate)" != "$before" ] && [ "$(hub_serial)" != "$hub_before" ]; then pass "the agent and the hub have new certificates"; else fail "the agent and the hub have new certificates"; fi
+expect "the one nobody saw is refused" 10 answers 16 login stolen.pem
+expect "and the login made with it is over" 10 answers 16 renew_login
+expect "the agent is connected" 5 connected
+same "without a restart" "$first_pod" "$(agent_pod)"
+ui "the hub's UI still reads the remote"
+rotate --block-only || fail "the CLI cuts the cluster off: $(said)"
+expect "cut off from the hub alone, the agent is away" 60 disconnected
+cluster_add prod || fail "the CLI repairs it: $(said)"
+expect "added again, it is back" 30 connected
+ui "and so is the hub's UI"
+
+step "ohmlab cluster remove"
+workload=$(uid r prod-probe deployment probe)
+if hub_cli cluster remove prod --instances "$INSTANCES_DIR" --instance hub --yes; then fail "it is not over while the hub declares the cluster"; else pass "it is not over while the hub declares the cluster"; fi
+if grep -q 'delete it from Git' "$work/said"; then pass "and the CLI says so"; else fail "and the CLI says so: $(said)"; fi
+expect "the agent is away" 60 disconnected
+r -n "$NS" annotate vaultpkisecret argocd-agent-client-tls e2e/ask-again=now --overwrite >/dev/null
+vso_refused() { [ "$(r -n "$NS" get vaultpkisecret argocd-agent-client-tls -o jsonpath='{.status.valid}')" = false ]; }
+expect "Vault gives the cluster no other certificate" 60 vso_refused
+same "what runs there was never touched" "$workload" "$(uid r prod-probe deployment probe)"
+same "another cluster keeps its login" "jwt-agent-prod-eu/" "$(vexec auth list -format=json | jq -r 'keys[] | select(startswith("jwt-agent-"))')"
 
 step "what the logs say"
 # What a missing right looks like: nothing above fails for it at once. The Secret
