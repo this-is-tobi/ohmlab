@@ -20,7 +20,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
-	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/this-is-tobi/ohmlab/cli/internal/kubeclient"
 )
@@ -79,20 +78,9 @@ func NewCluster(cfg *rest.Config) (Cluster, error) {
 // Connect returns the Cluster of a kubeconfig context, loaded as kubectl
 // does, and its API server.
 func Connect(kubeconfig, context string) (Cluster, string, error) {
-	// client-go words a missing context as it likes (and IsContextNotFound
-	// misses some of its wordings): look for it first.
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	rules.ExplicitPath = kubeconfig
-	raw, err := rules.Load()
+	cfg, err := kubeclient.Named(kubeconfig, context)
 	if err != nil {
-		return nil, "", fmt.Errorf("read kubeconfig: %w", err)
-	}
-	if _, ok := raw.Contexts[context]; !ok {
-		return nil, "", fmt.Errorf("no context %q in the kubeconfig: fetch it with ohmlab kubeconfig, set contextName in ohmlab.yaml, or pass --context", context)
-	}
-	cfg, _, err := kubeclient.Load(kubeconfig, context)
-	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("%w: fetch it with ohmlab kubeconfig, set contextName in ohmlab.yaml, or pass --context", err)
 	}
 	c, err := NewCluster(cfg)
 	if err != nil {

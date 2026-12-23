@@ -87,7 +87,7 @@ func TestTheCertificateInUseIsVSOsOnlyWhenItIssuedIt(t *testing.T) {
 		why  string
 	}{
 		"VSO's":      {[]runtime.Object{synced(object, vault.SerialNumber(mine), true, "")}, true, ""},
-		"another":    {[]runtime.Object{synced(object, vault.SerialNumber(theirs), true, "")}, false, "has not taken over"},
+		"another":    {[]runtime.Object{synced(object, vault.SerialNumber(theirs), true, "")}, false, "not taken over"},
 		"refused":    {[]runtime.Object{synced(object, "", false, "permission denied")}, false, "permission denied"},
 		"not yet":    {[]runtime.Object{object}, false, "has not answered"},
 		"no request": {nil, false, "not arrived"},

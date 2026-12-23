@@ -29,7 +29,8 @@ const helmGrace = 30 * time.Second
 // is current.
 type Kube struct{ Kubeconfig, Context string }
 
-func (k Kube) args() []string {
+// Args are helm's flags for it.
+func (k Kube) Args() []string {
 	a := []string{"--kube-context", k.Context}
 	if k.Kubeconfig != "" {
 		a = append(a, "--kubeconfig", k.Kubeconfig)
@@ -95,7 +96,7 @@ func Commands(o Options, p Plan, passwordValues string) []Step {
 		}
 		args = append(args, "--namespace", o.Release.Namespace, "--create-namespace", "--values", o.Values)
 		args = append(append(append(args, password...), set...), "--wait", "--timeout", "10m")
-		return runner.Cmd{Name: "helm", Args: append(args, o.Kube.args()...), Grace: helmGrace}
+		return runner.Cmd{Name: "helm", Args: append(args, o.Kube.Args()...), Grace: helmGrace}
 	}
 	// VSO and cert-manager arrive later, with the core apps: until then the API
 	// server knows neither their objects nor the certificates of Argo CD.
@@ -132,7 +133,7 @@ func Summary(o Options, p Plan) []string {
 // server-side apply phase 2's --force-conflicts belongs to.
 func CheckHelm(ctx context.Context, r runner.Runner) error {
 	if _, err := r.LookPath("helm"); err != nil {
-		return errors.New("helm is not installed: bootstrap runs it (Helm 4)")
+		return errors.New("helm is not installed: this command runs it (Helm 4)")
 	}
 	var out bytes.Buffer
 	if err := r.Run(ctx, runner.Cmd{Name: "helm", Args: []string{"version", "--template", "{{.Version}}"}, Stdout: &out}); err != nil {
@@ -141,7 +142,7 @@ func CheckHelm(ctx context.Context, r runner.Runner) error {
 	v := strings.TrimSpace(out.String())
 	major, _, _ := strings.Cut(strings.TrimPrefix(v, "v"), ".")
 	if n, err := strconv.Atoi(major); err != nil || n < 4 {
-		return fmt.Errorf("helm %s is too old: bootstrap needs Helm 4", v)
+		return fmt.Errorf("helm %s is too old: this command needs Helm 4", v)
 	}
 	return nil
 }

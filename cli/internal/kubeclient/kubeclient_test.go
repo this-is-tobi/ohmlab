@@ -3,6 +3,7 @@ package kubeclient
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -43,5 +44,21 @@ func TestLoadPicksTheContext(t *testing.T) {
 	}
 	if _, _, err := Load(p, "missing"); err == nil {
 		t.Error("Load of a missing context: want an error")
+	}
+}
+
+func TestNamedNeverFallsBackToTheCurrentContext(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(p, []byte(kubeconfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Named(p, "b")
+	if err != nil || cfg.Host != "https://b.example:6443" {
+		t.Errorf("got %v and %v", cfg, err)
+	}
+	for _, name := range []string{"", "missing"} {
+		if _, err := Named(p, name); err == nil || !strings.Contains(err.Error(), "no context") {
+			t.Errorf("%q: got %v", name, err)
+		}
 	}
 }
