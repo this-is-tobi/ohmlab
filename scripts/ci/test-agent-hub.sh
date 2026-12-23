@@ -11,6 +11,9 @@
 # - its certificates come from Vault and restart it when they change;
 # - argocd-server reaches Redis through it, also while it cannot run yet
 #   (a bootstrap, before VSO);
+# - a cluster declared with `agent: true` becomes a cluster Secret that leads to
+#   its agent and holds a client certificate, no credential of the cluster;
+# - the projects that deploy there, and only they, go to the agents;
 # - a setting it needs and does not find stops the render, naming the setting.
 #
 #   test-agent-hub.sh
@@ -164,6 +167,41 @@ refuses "Redis over TLS" "argo-cd.redis.tls.enabled" -f "$work/on.yaml" --set ar
 refuses "a Redis of the adopter's own, whose password it does not know" "argo-cd.externalRedis" -f "$work/on.yaml" --set argo-cd.redis-ha.enabled=false --set argo-cd.redis.enabled=false --set argo-cd.externalRedis.host=redis.example.com
 refuses "redis-ha without the proxy that gives it one address" "argo-cd.redis-ha.haproxy.enabled" -f "$work/on.yaml" --set argo-cd.redis-ha.haproxy.enabled=false
 refuses "the flag left behind once the part is off" "remove \`--redis=argocd-agent-redis-proxy:6379\` from argo-cd.server.extraArgs" -f "$work/on.yaml" --set agentPrincipal.enabled=false
+
+cat >"$work/clusters.yaml" <<'EOF'
+clusters:
+  edge: {agent: true}
+  prod-eu: {agent: true}
+  old: {server: "https://old.example.com:6443"}
+projects:
+  exact: {enabled: true, inherit: tenant, name: exact, destinations: [{name: edge, namespace: "dev-*"}]}
+  glob: {enabled: true, inherit: tenant, name: glob, destinations: [{server: "https://old.example.com:6443", namespace: "*"}, {name: "ed*", namespace: "*"}]}
+  mark: {enabled: true, inherit: tenant, name: mark, destinations: [{name: "edg?", namespace: "*"}]}
+  url: {enabled: true, inherit: tenant, name: url, destinations: [{server: "https://old.example.com:6443", namespace: "*"}]}
+  other: {enabled: true, inherit: tenant, name: other, destinations: [{name: prod, namespace: "*"}, {name: old, namespace: "*"}]}
+  dot: {enabled: true, inherit: tenant, name: dot, destinations: [{name: "prod.eu", namespace: "*"}]}
+  not: {enabled: true, inherit: tenant, name: not, destinations: [{name: "!edge", namespace: "*"}]}
+EOF
+render clusters -f "$work/on.yaml" -f "$work/clusters.yaml"
+edge='one("VaultPKISecret"; "cluster-edge").spec'
+expect "an agent cluster: its certificate from Vault" clusters "$edge"' | [.vaultAuthRef, .mount, .role, .commonName, .ttl, .expiryOffset] | join(" ")' "argocd-agent-principal pki-agents edge edge 336h 168h"
+expect "as an Argo CD cluster Secret bound to its agent, which the hub's controller leaves alone" clusters "$edge"'.destination | [.name, .labels["argocd.argoproj.io/secret-type"], .labels["argocd-agent.argoproj-labs.io/agent-name"], .annotations["argocd.argoproj.io/skip-reconcile"]] | join(" ")' "cluster-edge cluster edge true"
+expect "with nothing of Vault's answer but what Argo CD reads" clusters "$edge"'.destination.transformation | "\(.excludeRaw) \(.excludes | join(",")) \(.templates | keys | join(","))"' "true .* config,name,server"
+expect "named after the cluster, at the principal's address for that agent" clusters "$edge"'.destination.transformation.templates | "\(.name.text) \(.server.text)"' "edge https://argocd-agent-resource-proxy:9090?agentName=edge"
+expect "its config is a client certificate, checked against the agents' CA" clusters "$edge"'.destination.transformation.templates.config.text | gsub("[{][{][^}]*[}][}]"; "0") | fromjson.tlsClientConfig | "\(.insecure) \(keys | join("+"))"' "false caData+certData+insecure+keyData"
+expect "one per agent cluster" clusters '[.[] | select(.kind == "VaultPKISecret" and (.metadata.name | startswith("cluster-"))) | .metadata.name] | sort | join(",")' cluster-edge,cluster-prod-eu
+expect "the other cluster keeps its token from the KV store" clusters '[.[] | select(.kind == "VaultStaticSecret" and (.metadata.name | contains("cluster-"))) | "\(.spec.destination.name) \(.spec.destination.transformation.templates.server.text)"] | join(",")' "cluster-old https://old.example.com:6443"
+expect "the projects that deploy to an agent carry the label, no other" clusters '[.[] | select(.kind == "AppProject" and .metadata.labels["argocd-agent"] == "true") | .metadata.name] | sort | join(",")' exact,glob,mark
+expect "every project is there" clusters '[.[] | select(.kind == "AppProject")] | length' 9
+
+refuses "a cluster with neither an agent nor a server" "clusters.edge.server is required" -f "$work/on.yaml" --set-json 'clusters={"edge":{}}'
+refuses "a cluster with both" "clusters.edge: set agent or server, not both" -f "$work/on.yaml" --set-json 'clusters={"edge":{"agent":true,"server":"https://edge.example.com:6443"}}'
+refuses "an agent cluster without the principal" "agentPrincipal.enabled" -f "$work/on.yaml" --set agentPrincipal.enabled=false --set-json 'clusters={"edge":{"agent":true}}'
+for name in principal jwt; do
+  refuses "an agent cluster named $name, a role of the agents' CA" "clusters.$name: the name is a role" -f "$work/on.yaml" --set-json "clusters={\"$name\":{\"agent\":true}}"
+done
+render named -f "$work/on.yaml" --set-json 'clusters={"jwt":{"server":"https://jwt.example.com:6443"}}'
+expect "a cluster without an agent may use those names" named '[.[] | select(.kind == "VaultStaticSecret" and .spec.destination.name == "cluster-jwt")] | length' 1
 
 echo
 if [ "$failures" -gt 0 ]; then echo "$failures failed"; exit 1; fi

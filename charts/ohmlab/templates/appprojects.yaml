@@ -26,6 +26,21 @@
 {{- if not $sourceRepos }}
 {{- $sourceRepos = concat (list $.Values.rootManager.repoURL.sources $.Values.rootManager.repoURL.values) ($proj.extraSourceRepos | default list) | compact | uniq }}
 {{- end }}
+{{- /*
+  The principal relays the labelled projects only: those with a destination
+  whose name matches an agent cluster, `*` and `?` as Argo CD reads them.
+*/}}
+{{- $toAgent := false }}
+{{- range $proj.destinations }}
+{{- if and .name (not (hasPrefix "!" .name)) }}
+{{- $pattern := printf "^%s$" (regexQuoteMeta .name | replace "\\*" ".*" | replace "\\?" ".") }}
+{{- range $name, $cluster := $.Values.clusters }}
+{{- if and $cluster.agent (regexMatch $pattern $name) }}
+{{- $toAgent = true }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
@@ -36,6 +51,9 @@ metadata:
     app.kubernetes.io/managed-by: {{ $.Release.Name }}
     app.kubernetes.io/part-of: ohmlab
     ohmlab.fr/instance-scope: {{ $tier | quote }}
+    {{- if $toAgent }}
+    argocd-agent: "true"
+    {{- end }}
   finalizers:
   - resources-finalizer.argocd.argoproj.io
 spec:
