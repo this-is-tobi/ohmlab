@@ -16,6 +16,41 @@ Resolve the values repo. Defaults to .Values.repoURL when valuesRepoURL is empty
 {{- end -}}
 
 {{/*
+The cluster of an Application: by its name through an argocd-agent, by its URL
+without one. `list . true` lets a catalogue entry set its own, `list . false`
+does not (the claims have no entry). Argo CD refuses a name next to a server, so
+an entry's server empties the name.
+*/}}
+{{- define "instance-manager.destination" -}}
+{{- $d := (index . 0).Values.destination -}}
+{{- $perEntry := index . 1 -}}
+{{- if and $d.name $d.server -}}
+{{- fail (printf "destination.name %q and destination.server %q: set one" $d.name $d.server) -}}
+{{- end -}}
+{{- $server := $d.server | default "https://kubernetes.default.svc" -}}
+{{- if and $d.name $perEntry -}}
+name: '{{ printf "{{ if not .destination.server }}{{ default %q .destination.name }}{{ end }}" $d.name }}'
+server: '{{ `{{ default "" .destination.server }}` }}'
+{{- else if $d.name -}}
+name: {{ $d.name | quote }}
+{{- else if $perEntry -}}
+server: '{{ printf "{{ default %q .destination.server }}" $server }}'
+{{- else -}}
+server: {{ $server | quote }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The label argocd-agent's principal selects, on the Applications of an instance
+that names its cluster. Same arguments as instance-manager.destination.
+*/}}
+{{- define "instance-manager.agentLabel" -}}
+{{- if (index . 0).Values.destination.name -}}
+argocd-agent: {{ if index . 1 }}'{{ `{{ if .destination.server }}false{{ else }}true{{ end }}` }}'{{ else }}"true"{{ end }}
+{{- end -}}
+{{- end -}}
+
+{{/*
 RollingSync strategy block (progressive sync). Steps come from
 .Values.progressiveSync.steps; a final catch-all step matches every wave not
 explicitly listed so no Application can be left unmatched.

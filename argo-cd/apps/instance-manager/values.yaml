@@ -10,8 +10,14 @@ instance:
   provider: ""
   region: ""
 
+# The cluster the instance's apps run on; empty means the one Argo CD runs on.
+# An entry of core.yaml or tenant.yaml may set its own `destination`.
 destination:
-  server: https://kubernetes.default.svc
+  # Its name: Argo CD reaches it through argocd-agent, which runs there and
+  # opens the connection. The hub's `clusters` declares it with `agent: true`.
+  name: ""
+  # Or its API's URL, which the hub calls directly. Set one of the two.
+  server: ""
 
 # Namespace the ArgoCD instance (and therefore the generated ApplicationSets)
 # lives in. Passed down by the root manager — do not hardcode elsewhere.

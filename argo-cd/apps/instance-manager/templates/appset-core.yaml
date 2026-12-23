@@ -4,7 +4,6 @@
 {{- include "instance-manager.validateCatalogs" . -}}
 {{- $valuesRepo := include "instance-manager.valuesRepo" . | trim -}}
 {{- $rev := .Values.targetRevision | default "main" -}}
-{{- $defaultServer := .Values.destination.server | default "https://kubernetes.default.svc" -}}
 {{- $project := .Values.projects.core | default "admin-core" -}}
 {{- $prefix := .Values.namespacePrefix | default "" -}}
 {{- $suffix := .Values.namespaceSuffix | default "" -}}
@@ -45,6 +44,9 @@ spec:
         argocd.argoproj.io/sync-wave: '{{ `{{ default 0 .syncWave }}` }}'
       labels:
         {{- include "instance-manager.labels" . | nindent 8 }}
+        {{- with include "instance-manager.agentLabel" (list . true) }}
+        {{- . | nindent 8 }}
+        {{- end }}
         ohmlab.fr/instance-scope: "core"
         ohmlab.fr/app-name: '{{ `{{ .app }}` }}'
         # Consumed by the RollingSync steps (see values.progressiveSync).
@@ -88,7 +90,7 @@ spec:
         ref: values
         targetRevision: {{ $rev | quote }}
       destination:
-        server: '{{ printf "{{ default %q .destination.server }}" $defaultServer }}'
+        {{- include "instance-manager.destination" (list . true) | nindent 8 }}
         namespace: '{{ printf "{{ default (printf \"%s%%s%s\" .app) .namespace }}" $prefix $suffix }}'
       syncPolicy:
         automated:
