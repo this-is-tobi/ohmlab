@@ -1,12 +1,18 @@
 {{- /*
-One Argo CD cluster Secret per entry of `clusters`, written by VSO from this
-Argo CD's own Vault path, which its VaultAuth already reads. The VSO templates
-are built with printf so that Helm leaves them to VSO. Each value of the config
-goes through toJson, trimmed, so that a token stored with its file's newline or
-a wrapped CA still makes the JSON Argo CD reads, in a form check-vault-seeds.sh
-follows.
+One Argo CD cluster Secret per entry of `clusters`, written by VSO. The VSO
+templates are built so that Helm leaves them to VSO.
+
+With `server`, from this Argo CD's own Vault path, which its VaultAuth already
+reads. Each value of the config goes through toJson, trimmed, so that a token
+stored with its file's newline or a wrapped CA still makes the JSON Argo CD
+reads, in a form check-vault-seeds.sh follows.
+
+With `agent`, a client certificate for the principal's resource proxy, which
+hands each request to the agent the certificate names. Nothing in it opens the
+cluster itself, and it runs out in two weeks.
 */}}
 {{- if and .Values.vso.enabled .Values.clusters }}
+{{- $agentConfig := `{"tlsClientConfig":{"insecure":false,"certData":{{ get .Secrets "certificate" | b64enc | toJson }},"keyData":{{ get .Secrets "private_key" | b64enc | toJson }},"caData":{{ get .Secrets "issuing_ca" | b64enc | toJson }}}}` }}
 {{- $vso := .Values.vso }}
 {{- $base := $vso.nameOverride | default "vso" }}
 {{- $full := $vso.fullnameOverride | default (ternary .Release.Name (printf "%s-%s" .Release.Name $base) (contains $base .Release.Name)) | trunc 63 | trimSuffix "-" }}
@@ -16,7 +22,52 @@ follows.
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,53}[a-z0-9])?$" $name) }}
 {{- fail (printf "clusters.%s: the name must be a lowercase DNS label of at most 55 characters, it names the Secret cluster-%s" $name $name) }}
 {{- end }}
-{{- $server := $cluster.server | required (printf "clusters.%s.server is required: the API server Argo CD deploys to" $name) }}
+{{- if $cluster.agent }}
+{{- if $cluster.server }}
+{{- fail (printf "clusters.%s: set agent or server, not both" $name) }}
+{{- end }}
+{{- if has $name (list "principal" "jwt") }}
+{{- fail (printf "clusters.%s: the name is a role of the agents' CA in Vault, an agent cluster cannot use it" $name) }}
+{{- end }}
+{{- if not $.Values.agentPrincipal.enabled }}
+{{- fail (printf "clusters.%s.agent needs agentPrincipal.enabled: the agent has nothing to call" $name) }}
+{{- end }}
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultPKISecret
+metadata:
+  name: {{ printf "cluster-%s" $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  vaultAuthRef: argocd-agent-principal
+  mount: {{ $.Values.agentPrincipal.vaultMount }}
+  role: {{ $name | quote }}
+  commonName: {{ $name | quote }}
+  ttl: 336h
+  expiryOffset: 168h
+  destination:
+    name: {{ printf "cluster-%s" $name }}
+    create: true
+    type: Opaque
+    labels:
+      argocd.argoproj.io/secret-type: cluster
+      argocd-agent.argoproj-labs.io/agent-name: {{ $name | quote }}
+    annotations:
+      # The cluster's own controller reconciles it, not the hub's.
+      argocd.argoproj.io/skip-reconcile: "true"
+    transformation:
+      excludeRaw: true
+      excludes:
+      - ".*"
+      templates:
+        name:
+          text: {{ $name | quote }}
+        server:
+          text: {{ printf "https://argocd-agent-resource-proxy:9090?agentName=%s" $name | quote }}
+        config:
+          text: {{ $agentConfig | quote }}
+{{- else }}
+{{- $server := $cluster.server | required (printf "clusters.%s.server is required: the API server Argo CD deploys to (or `agent: true`)" $name) }}
 ---
 apiVersion: secrets.hashicorp.com/v1beta1
 kind: VaultStaticSecret
@@ -47,5 +98,6 @@ spec:
           text: {{ $server | quote }}
         config:
           text: {{ printf `{{ printf %q (get .Secrets "clusters" | default dict | dig %q "bearerToken" "" | trim | toJson) (get .Secrets "clusters" | default dict | dig %q "caData" "" | trim | toJson) }}` `{"bearerToken":%s,"tlsClientConfig":{"caData":%s}}` $name $name | quote }}
+{{- end }}
 {{- end }}
 {{- end }}
