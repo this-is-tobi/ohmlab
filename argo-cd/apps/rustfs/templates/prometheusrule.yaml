@@ -19,6 +19,7 @@ spec:
         severity: warning
       annotations:
         summary: The RustFS in {{ .Release.Namespace }} has stopped pushing metrics
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#rustfsmetricsabsent
         description: >-
           No metrics of the RustFS in {{ .Release.Namespace }} reached
           Prometheus for 15m. Check its pod, then Alloy's OTLP receiver
@@ -38,6 +39,7 @@ spec:
         severity: warning
       annotations:
         summary: The cloud replica of the store in {{ .Release.Namespace }} is more than 7 hours old
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabreplicastale
         description: >-
           {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.cronjob {{ "}}" }}
           has not succeeded in more than 7 hours, counted from its creation if

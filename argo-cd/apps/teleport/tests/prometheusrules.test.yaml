@@ -22,4 +22,6 @@ tests:
     - exp_labels: {severity: warning, pod: teleport-auth-0}
       exp_annotations:
         summary: A Teleport process is recovering or degraded
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#teleportdegraded
+        dashboard_uid: gravitational-teleport-self-hosted
         description: Its process_state has been 1 (recovering) or 2 (degraded) for 5m. Check the pod's logs for backend or certificate errors.

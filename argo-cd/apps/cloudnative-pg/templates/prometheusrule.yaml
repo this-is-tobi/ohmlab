@@ -16,6 +16,8 @@ spec:
         severity: warning
       annotations:
         summary: PostgreSQL WAL archiving is failing
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#cnpgwalarchivingfailing
+        dashboard_uid: cloudnative-pg
         description: >-
           The last archive attempt failed after the last success, so
           point-in-time recovery stops at that point. Check the barman-cloud
@@ -27,6 +29,8 @@ spec:
         severity: warning
       annotations:
         summary: A PostgreSQL database is approaching transaction-ID wraparound
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#cnpgxidwraparound
+        dashboard_uid: cloudnative-pg
         description: >-
           Its oldest unfrozen transaction is over 300M transactions old
           (PostgreSQL stops accepting writes near 2.1B). Look for a

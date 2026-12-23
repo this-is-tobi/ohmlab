@@ -18,6 +18,8 @@ spec:
         severity: critical
       annotations:
         summary: The ohmlab controller is not running
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabcontrollerdown
+        dashboard_uid: ohmlab-controller
         description: >-
           Nothing is lost while it is down: Vault and the apps keep their
           state. Changes to the custom resources wait for it. Check the
@@ -29,6 +31,8 @@ spec:
         severity: warning
       annotations:
         summary: An ohmlab object has not been reconciled for 15 minutes
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabobjectnotready
+        dashboard_uid: ohmlab-controller
         description: >-
           Read its conditions: kubectl get vaultseeds,s3buckets -A. RefPending
           waits for another path, BackendUnavailable and Forbidden are the
@@ -44,6 +48,8 @@ spec:
         severity: warning
       annotations:
         summary: A target has not reconciled successfully for more than three resyncs
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabreconcilestale
+        dashboard_uid: ohmlab-controller
         description: >-
           The backend is probably unreachable or refusing the controller's
           login (for the certificates target, the Kubernetes API). See
@@ -55,6 +61,8 @@ spec:
         severity: warning
       annotations:
         summary: Requests from the ohmlab controller to a backend fail
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabbackenderrors
+        dashboard_uid: ohmlab-controller
         description: >-
           Errors that are neither a lost compare-and-set nor a refused
           policy: Vault or a store is down, sealed or unreachable. For the
@@ -67,6 +75,8 @@ spec:
         severity: warning
       annotations:
         summary: A backend refuses the ohmlab controller
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabbackendforbidden
+        dashboard_uid: ohmlab-controller
         description: >-
           The policy of the controller's role does not allow something an
           object declares, for example a path outside platforms/+/+/*. For
@@ -80,6 +90,8 @@ spec:
         severity: critical
       annotations:
         summary: The ohmlab controller keeps writing to a backend
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabwriteloop
+        dashboard_uid: ohmlab-controller
         description: >-
           More than one data write every ten seconds for fifteen minutes.
           Another writer is probably undoing the controller's work. Set
@@ -93,6 +105,8 @@ spec:
         severity: critical
       annotations:
         summary: The ohmlab controller keeps restarting a workload
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabrestartloop
+        dashboard_uid: ohmlab-controller
         description: >-
           {{ "{{" }} $labels.kind {{ "}}" }} {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.name {{ "}}" }}
           was rolled more than twice in an hour. Something probably removes or
@@ -106,6 +120,8 @@ spec:
         severity: warning
       annotations:
         summary: The installed CRD and the controller image disagree on the API revision
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabcrdrevisionmismatch
+        dashboard_uid: ohmlab-controller
         description: >-
           The catalog and the image pin were released apart. A custom
           resource may use a new field only after the image pin includes it.
@@ -122,6 +138,8 @@ spec:
         severity: warning
       annotations:
         summary: A store's volume is more than 75% full
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabstorefilling
+        dashboard_uid: ohmlab-controller
         description: >-
           {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.persistentvolumeclaim {{ "}}" }}
           holds a store's objects. The bucket quotas bound what apps write, so
@@ -135,6 +153,8 @@ spec:
         severity: critical
       annotations:
         summary: A store's volume is more than 85% full
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabstorefull
+        dashboard_uid: ohmlab-controller
         description: >-
           {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.persistentvolumeclaim {{ "}}" }}:
           a full store refuses every write, and the backups that land in it
@@ -147,6 +167,8 @@ spec:
         severity: warning
       annotations:
         summary: A bucket is above 80% of its quota
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabbucketnearquota
+        dashboard_uid: ohmlab-controller
         description: >-
           Bucket {{ "{{" }} $labels.bucket {{ "}}" }}: its store refuses the
           writes beyond the quota. The producer's pruning (a retention policy,
@@ -160,6 +182,8 @@ spec:
         severity: warning
       annotations:
         summary: A store's quotas exceed 80% of its capacity
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabstorageovercommitted
+        dashboard_uid: ohmlab-controller
         description: >-
           Store {{ "{{" }} $labels.store {{ "}}" }}: the sum of its bucket
           quotas is above 80% of its volume, so the buckets could fill it
@@ -175,6 +199,8 @@ spec:
         severity: warning
       annotations:
         summary: A Postgres cluster has no base backup of the last day
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabpostgresbackupstale
+        dashboard_uid: ohmlab-controller
         description: >-
           The newest base backup of the cluster in {{ "{{" }} $labels.namespace {{ "}}" }}
           is more than 26 hours old. Look at its ObjectStore's status and at
@@ -188,6 +214,8 @@ spec:
         severity: warning
       annotations:
         summary: A Postgres cluster fails to archive its WAL
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabwalarchivingfailing
+        dashboard_uid: ohmlab-controller
         description: >-
           The cluster in {{ "{{" }} $labels.namespace {{ "}}" }} failed to
           archive a WAL segment after its last success, so a recovery cannot
@@ -203,6 +231,8 @@ spec:
         severity: warning
       annotations:
         summary: Vault has no snapshot of the last day
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlabvaultsnapshotstale
+        dashboard_uid: ohmlab-controller
         description: >-
           {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.cronjob {{ "}}" }}
           has not succeeded in more than 26 hours, counted from its creation if

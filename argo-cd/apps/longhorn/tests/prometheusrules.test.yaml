@@ -17,6 +17,8 @@ tests:
     - exp_labels: {severity: warning, backup_target: default}
       exp_annotations:
         summary: Longhorn's backup target default is unavailable
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlablonghornbackuptargetunavailable
+        dashboard_uid: 2BCgsldGz
         description: "Longhorn cannot reach its backup target default: no volume backup runs and none can be restored. Check the target's URL and credential Secret in Longhorn's backup target page, the manager pods' egress to the store and the store's own pods."
 - interval: 1m
   input_series:
@@ -47,4 +49,6 @@ tests:
     - exp_labels: {severity: warning, pvc_namespace: gitea, pvc: shared-storage}
       exp_annotations:
         summary: The newest backup of gitea/shared-storage is over 26 hours old
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlablonghornbackupstale
+        dashboard_uid: 2BCgsldGz
         description: "No backup of the volume of gitea/shared-storage has completed for over 26 hours, while its recurring job is daily. Check the volume's recurring-job group label and the RecurringJob in Longhorn's UI, then the backup target's status."

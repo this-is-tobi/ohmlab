@@ -15,6 +15,7 @@ spec:
         severity: warning
       annotations:
         summary: Falco is not reporting on {{ "{{ $labels.pod }}" }}
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#falcodown
         description: >-
           A node without a running Falco pod is not watched. Check the pod
           and its init containers with kubectl -n {{ .Release.Namespace }} describe pod.
@@ -27,6 +28,7 @@ spec:
         severity: warning
       annotations:
         summary: Falco dropped syscall events on {{ "{{ $labels.pod }}" }}
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#falcoeventsdropped
         description: >-
           The node produces more syscalls than Falco reads. Raise the pod's
           CPU limit or the driver's buffer size (driver.modernEbpf.bufSizePreset).
@@ -37,6 +39,7 @@ spec:
         severity: warning
       annotations:
         summary: Falco dropped alerts on {{ "{{ $labels.pod }}" }}
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#falcooutputsdropped
         description: >-
           Rule matches were lost before reaching the output queue. Check the
           pod's CPU use and the rate of matches on the Falco dashboard.
@@ -48,6 +51,7 @@ spec:
         severity: critical
       annotations:
         summary: A Falco rule of priority {{ "{{ $labels.priority }}" }} matched
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#falcohighpriorityrule
         description: >-
           Read the events in Loki ({namespace="{{ .Release.Namespace }}"} | json) or the
           Falco dashboard for the rule, the container and the command.

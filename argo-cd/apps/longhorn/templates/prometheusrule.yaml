@@ -19,6 +19,8 @@ spec:
         severity: warning
       annotations:
         summary: Longhorn's backup target {{ "{{ $labels.backup_target }}" }} is unavailable
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlablonghornbackuptargetunavailable
+        dashboard_uid: 2BCgsldGz
         description: >-
           Longhorn cannot reach its backup target {{ "{{ $labels.backup_target }}" }}: no volume backup
           runs and none can be restored. Check the target's URL and credential
@@ -34,6 +36,8 @@ spec:
         severity: warning
       annotations:
         summary: The newest backup of {{ "{{ $labels.pvc_namespace }}/{{ $labels.pvc }}" }} is over {{ .Values.monitoring.backupMaxAgeHours }} hours old
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#ohmlablonghornbackupstale
+        dashboard_uid: 2BCgsldGz
         description: >-
           No backup of the volume of {{ "{{ $labels.pvc_namespace }}/{{ $labels.pvc }}" }} has completed
           for over {{ .Values.monitoring.backupMaxAgeHours }} hours, while its recurring job is daily. Check the

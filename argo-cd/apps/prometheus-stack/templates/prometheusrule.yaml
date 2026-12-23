@@ -19,6 +19,7 @@ spec:
         severity: warning
       annotations:
         summary: Prometheus holds more series than its budget
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#prometheusseriesbudget
         description: >-
           The head is above monitoring.seriesBudget. Find the job that grew
           with topk(10, sum by (job) (scrape_samples_post_metric_relabeling))
@@ -29,6 +30,7 @@ spec:
         severity: critical
       annotations:
         summary: A scrape target exceeded its sample limit and is no longer ingested
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#scrapesamplelimithit
         description: >-
           Its scrapes now fail as a whole (up == 0). Find it with up == 0,
           then raise its sampleLimit deliberately or drop series it exposes
@@ -42,6 +44,7 @@ spec:
         severity: warning
       annotations:
         summary: A scrape target is above 80% of its sample limit
+        runbook_url: https://github.com/this-is-tobi/ohmlab/blob/main/docs/11-alerts.md#scrapenearsamplelimit
         description: >-
           Raise its sampleLimit deliberately, or drop series it exposes that
           no dashboard or alert reads, before its scrapes start failing.
