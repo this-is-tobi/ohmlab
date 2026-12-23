@@ -419,7 +419,10 @@ step "what the hub sends"
 # app_is <h|r> <application> <sync> <health>
 app_is() { [ "$($1 -n "$NS" get application "$2" -o jsonpath='{.status.sync.status} {.status.health.status}')" = "$3 $4" ]; }
 greeting() { [ "$(r -n prod-probe get configmap probe -o jsonpath='{.data.greeting}')" = "from the private repository" ]; }
-expect "an app runs on the remote, its values from the private repository" 180 greeting
+# The app and its project arrive together: when the remote's Argo CD reads the
+# app first, it refuses it until its next refresh, up to three minutes later,
+# and a retry may follow.
+expect "an app runs on the remote, its values from the private repository" 300 greeting
 expect "the hub shows it Synced and Healthy" 90 app_is h prod-probe Synced Healthy
 same "the hub deploys nothing itself" "" "$(h get namespace prod-probe -o name 2>/dev/null)"
 
