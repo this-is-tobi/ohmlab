@@ -3,7 +3,8 @@
 # cluster would otherwise show: its Redis runs the exporter the ServiceMonitor
 # scrapes, and with TLS on, the default, it serves a certificate that names the
 # Service the components dial and verify, from the issuer the values name, and
-# reloads it when it renews.
+# reloads it when it renews. The liveness probes are checked on the core Argo CD
+# (charts/ohmlab) too.
 #
 #   test-argo-cd-chart.sh
 #
@@ -14,14 +15,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/instances.sh
 source "$ROOT/scripts/lib/instances.sh"
 CHART="$ROOT/argo-cd/apps/argo-cd"
+CORE_CHART="$ROOT/charts/ohmlab"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 failures=0
 
-if [ -f "$CHART/Chart.lock" ] && [ ! -d "$CHART/charts" ]; then
-  helm dependency build "$CHART" >/dev/null || { echo "cannot build the dependencies of $CHART" >&2; exit 1; }
-fi
+for chart in "$CHART" "$CORE_CHART"; do
+  if [ -f "$chart/Chart.lock" ] && [ ! -d "$chart/charts" ]; then
+    helm dependency build "$chart" >/dev/null || { echo "cannot build the dependencies of $chart" >&2; exit 1; }
+  fi
+done
 args=()
 app_args "$ROOT/argo-cd/instances/_example/values/tenant/argo-cd.yaml" || { echo "no manager parameters for argo-cd" >&2; exit 1; }
 
@@ -108,5 +112,22 @@ render --set argo-cd.redis.tls.enabled=true --set argo-cd.redis-ha.enabled=true
 check "redis-ha gets no certificate (TLS covers the single node Redis)" "" "$(q "$pki")"
 render --set argo-cd.redis.tls.enabled=true --set argo-cd.redis.enabled=false
 check "without Redis, no certificate" "" "$(q "$pki")"
+
+# liveness <Deployment>: its probe as "<path> <timeout>s/<period>s x<failures>".
+liveness() {
+  q "select(.kind == \"Deployment\" and .metadata.name == \"$1\") | .spec.template.spec.containers[0].livenessProbe | .httpGet.path + \" \" + (.timeoutSeconds | tostring) + \"s/\" + (.periodSeconds | tostring) + \"s x\" + (.failureThreshold | tostring)"
+}
+# Argo CD's own manifests' values. The chart's one second is less than a busy
+# node takes, and the kubelet then kills the component in the middle of its work.
+patient="/healthz?full=true 5s/30s x3"
+render
+for component in server repo-server; do
+  check "the tenant $component has time to answer its liveness probe" "$patient" "$(liveness "argo-cd-argocd-$component")"
+done
+helm template ohmlab "$CORE_CHART" --namespace argocd-system >"$work/render.yaml" 2>"$work/err" \
+  || check "the core chart renders" "" "$(grep -m1 Error "$work/err" | cut -c1-200)"
+for component in server repo-server; do
+  check "the core $component has time to answer its liveness probe" "$patient" "$(liveness "argocd-$component")"
+done
 
 exit "$failures"

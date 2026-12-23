@@ -507,6 +507,11 @@ argo-cd:
       limits:
         cpu: 500m
         memory: 512Mi
+    # Argo CD's own values. The chart's 1s is less than a busy node takes to
+    # answer, and the kubelet then kills the pod in the middle of its work.
+    livenessProbe:
+      timeoutSeconds: 5
+      periodSeconds: 30
     pdb:
       enabled: true
       maxUnavailable: 1
@@ -538,6 +543,10 @@ argo-cd:
       limits:
         cpu: 1000m
         memory: 1Gi
+    # As for the server above.
+    livenessProbe:
+      timeoutSeconds: 5
+      periodSeconds: 30
     pdb:
       enabled: true
       maxUnavailable: 1
