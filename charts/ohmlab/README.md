@@ -27,6 +27,21 @@ A Helm chart to deploy ohmlab.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| agentPrincipal.enabled | bool | `false` | Run the principal the remote clusters' agents call. |
+| agentPrincipal.gateway.enabled | bool | `false` | Publish it with a TLSRoute on the Gateway named in `gateway` above. |
+| agentPrincipal.gateway.listener | string | `"agents-passthrough"` | A listener of that Gateway in TLS passthrough mode for `host` (traefik's `gateway.tlsPassthroughListeners`). |
+| agentPrincipal.host | string | `""` | The name they call, without a port. TLS must reach the principal: a proxy in front that ends it hides the agent's certificate. |
+| agentPrincipal.image.repository | string | `"quay.io/argoprojlabs/argocd-agent"` |  |
+| agentPrincipal.image.tag | string | `"v0.11.1"` | The agents' version, exactly: the principal refuses any other, and a hub ahead of its agents can no longer send them the update. Before a product update that moves this tag, set the current one in your values, and remove it once every agent (`argocd-agent` in the catalog) has moved. |
+| agentPrincipal.logLevel | string | `"info"` | trace, debug, info, warn or error. |
+| agentPrincipal.resources.limits.cpu | string | `"500m"` |  |
+| agentPrincipal.resources.limits.memory | string | `"512Mi"` |  |
+| agentPrincipal.resources.requests.cpu | string | `"50m"` |  |
+| agentPrincipal.resources.requests.memory | string | `"128Mi"` |  |
+| agentPrincipal.service.annotations | object | `{}` |  |
+| agentPrincipal.service.port | int | `443` |  |
+| agentPrincipal.service.type | string | `"ClusterIP"` | LoadBalancer gives it an address of its own; ClusterIP leaves the way in to `gateway` below or to your own proxy. |
+| agentPrincipal.vaultMount | string | `"pki-agents"` | Vault's PKI mount for the agents (vault-operator's `vault.externalConfig.agentPrincipal.mount`). |
 | argo-cd.applicationSet.enabled | bool | `true` |  |
 | argo-cd.applicationSet.metrics.enabled | bool | `true` |  |
 | argo-cd.applicationSet.metrics.serviceMonitor.enabled | bool | `true` |  |
