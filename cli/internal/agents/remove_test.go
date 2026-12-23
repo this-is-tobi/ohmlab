@@ -226,6 +226,37 @@ func TestRemoveEndsTheLoginsOfItsInstances(t *testing.T) {
 	}
 }
 
+// A cluster that went back to a fixed token has no agent any more, and its
+// instances still read their secrets.
+func TestRemoveKeepsTheLoginsOfAClusterThatOnlyLeftItsAgent(t *testing.T) {
+	w, r := removal(t, "prod-eu")
+	repository := complete(pemKey(t, newKey(t)))
+	repository["hub/values/core/vault-operator.yaml"] = "vault: {externalConfig: {spokeClusters: [{name: prod, instances: [{name: eu}]}]}}\n"
+	repository["hub/values/core/ohmlab.yaml"] = "agentPrincipal: {enabled: true, host: agents.example.com}\nclusters: {prod: {server: 'https://prod.example.com:6443'}}\n"
+	read := read(t, repository, "prod")
+	r.Repository = &read
+	w.AcceptJWT("jwt-eu", "x")
+	if err := r.Run(t.Context()); err != nil {
+		t.Fatalf("%v\n%s", err, &w.out)
+	}
+	left := w.AgentClusters()
+	if left["jwt-eu"] == nil {
+		t.Error("the login of its instance is gone")
+	}
+	if left["jwt-agent-prod"] != nil {
+		t.Error("its agent's login still works")
+	}
+	out := w.out.String()
+	if want := "keep their logins: jwt-eu"; !strings.Contains(out, want) {
+		t.Errorf("it does not say %q:\n%s", want, out)
+	}
+	for _, no := range []string{"auth disable jwt-eu", "clusters.prod", "its entry of"} {
+		if strings.Contains(out, no) {
+			t.Errorf("it says %q:\n%s", no, out)
+		}
+	}
+}
+
 func TestRemoveWithoutTheRepositoryNamesTheOtherLogins(t *testing.T) {
 	w, r := removal(t, "prod-eu")
 	r.Repository = nil
