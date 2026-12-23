@@ -8,7 +8,8 @@
 # role's policies must let it read the secret path. A mismatch is a silent
 # `403 permission denied` on the cluster, and the instance values and the
 # chart defaults can drift apart (an instance can replace the policy and role
-# lists wholesale). A VaultPKISecret must likewise find its PKI mount and role,
+# lists wholesale). The app must render that service account too: VSO makes its
+# token, and creates no account. A VaultPKISecret must likewise find its PKI mount and role,
 # be let by a policy to ask for a certificate, and ask for names that role
 # issues.
 #
@@ -34,7 +35,7 @@ source "$ROOT/scripts/lib/instances.sh"
 # manifests on stdin, prints one line per violation. vault.json is
 # vault_description's (scripts/lib/instances.sh).
 check_stream() {
-  yq ea -o=json -I=0 '[select(.kind == "VaultAuth" or .kind == "VaultStaticSecret" or .kind == "VaultPKISecret")]' - 2>/dev/null \
+  yq ea -o=json -I=0 '[select(.kind == "VaultAuth" or .kind == "VaultStaticSecret" or .kind == "VaultPKISecret" or .kind == "ServiceAccount")]' - 2>/dev/null \
     | jq -r --arg label "$1" --arg ns "$2" --slurpfile vault "$3" --arg remote "${4:-}" '
         # A Vault policy path as a regular expression: "+" is one path
         # segment, a trailing "*" is any suffix.
@@ -58,7 +59,14 @@ check_stream() {
         $vault[0] as $v
         | . as $objs
         | ($objs | map(select(.kind == "VaultAuth"))) as $auths
+        | ($objs | map(select(.kind == "ServiceAccount") | [.metadata.namespace // $ns, .metadata.name])) as $accounts
         | ($auths[]
+           | . as $a
+           | ($a.metadata.namespace // $ns) as $ans
+           | ($a.spec.jwt // $a.spec.kubernetes // {}).serviceAccount as $account
+           | select($account != null and $account != "default" and ($accounts | index([[$ans, $account]])) == null)
+           | "\($label): VaultAuth \($a.metadata.name) logs in as the service account \"\($account)\", which the app does not render in \($ans)"),
+          ($auths[]
            | . as $a
            | ($a.metadata.namespace // $ns) as $ans
            | role_of($a) as $role

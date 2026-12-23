@@ -54,9 +54,18 @@ cat >"$work/vault.json" <<'JSON'
 }
 JSON
 
+# account <name> [<namespace>] -> one ServiceAccount
+account() {
+  printf -- '---\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: %s\n' "$1"
+  [ -n "${2:-}" ] && printf '  namespace: %s\n' "$2"
+  return 0
+}
+
 # auth <name> <role> <service account> [<namespace>] [<audiences>] -> one
-# VaultAuth; the audiences default to vault, an empty value requests none.
+# VaultAuth and its account; the audiences default to vault, an empty value
+# requests none.
 auth() {
+  account "$3" "${4:-}"
   printf -- '---\napiVersion: secrets.hashicorp.com/v1beta1\nkind: VaultAuth\nmetadata:\n  name: %s\n' "$1"
   [ -n "${4:-}" ] && printf '  namespace: %s\n' "$4"
   printf 'spec:\n  method: kubernetes\n  mount: kubernetes\n  kubernetes:\n    role: %s\n    serviceAccount: %s\n' "$2" "$3"
@@ -65,9 +74,10 @@ auth() {
 }
 
 # jwtauth <name> <role> <service account> [<mount>] [<namespace>] [<audiences>]
-# -> one VaultAuth of the jwt method, on jwt-dev by default; the audiences
-# default to vault, an empty value requests none.
+# -> one VaultAuth of the jwt method and its account, on jwt-dev by default; the
+# audiences default to vault, an empty value requests none.
 jwtauth() {
+  account "$3" "${5:-}"
   printf -- '---\napiVersion: secrets.hashicorp.com/v1beta1\nkind: VaultAuth\nmetadata:\n  name: %s\n' "$1"
   [ -n "${5:-}" ] && printf '  namespace: %s\n' "$5"
   printf 'spec:\n  method: jwt\n  mount: %s\n  jwt:\n    role: %s\n    serviceAccount: %s\n' "${4:-jwt-dev}" "$2" "$3"
@@ -105,6 +115,10 @@ app=platforms/production/core/app
 check "a role bound to the service account and namespace that can read the path passes" 0 app-ns "$(auth a app vso; vss s a kv $app)"
 check "no VSO object passes" 0 app-ns "kind: ConfigMap"
 check "a VaultAuth alone passes when its role exists" 0 app-ns "$(auth a app vso)"
+check "a service account the app does not render is refused" 1 app-ns "$(auth a app vso | sed 's/^  name: vso$/  name: other/')" 'logs in as the service account "vso", which the app does not render in app-ns'
+check "one of another namespace is not it" 1 app-ns "$(account vso other-ns; auth a app vso | sed 's/^  name: vso$/  name: other/')" 'which the app does not render in app-ns'
+check "nor for the jwt method" 1 app-ns "$(jwtauth a app vso | sed 's/^  name: vso$/  name: other/')" 'which the app does not render in app-ns' dev
+check "every namespace has the account default" 0 app-ns "$(auth a any default | sed 's/^  name: default$/  name: other/')"
 check "a role that Vault does not define is refused" 1 app-ns "$(auth a ghost vso)" 'role "ghost", which Vault does not define'
 check "a service account the role is not bound to is refused" 1 app-ns "$(auth a app default)" 'not bound to the service account "default"'
 check "a namespace the role is not bound to is refused" 1 other-ns "$(auth a app vso)" 'not bound to the namespace "other-ns"'
