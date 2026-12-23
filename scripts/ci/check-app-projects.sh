@@ -7,11 +7,15 @@
 # The projects are those the ohmlab app renders, with the values of the
 # instance that enables it; without such an instance, nothing is checked. An
 # Application is <instance>-<app> of an enabled entry: its project is the
-# instance's projects.<tier> (default admin-<tier>), its server the entry's
-# destination.server, else the instance's, else the in-cluster one, its
+# instance's projects.<tier> (default admin-<tier>), its cluster the entry's
+# destination, else the instance's, else the in-cluster one, its
 # namespace the entry's, else <namespacePrefix><app><namespaceSuffix>, as the
 # instance-manager sets them. Destination patterns are matched as Argo CD's
 # globs (* and ?); a pattern starting with ! is reported, not read.
+#
+# A cluster by its name (destination.name) is allowed by a destination's name
+# only: its agent gets the projects that name it, and refuses an Application
+# whose project it does not have.
 #
 # The same render's root manager must find its chart: it reads
 # argo-cd/apps/instance-manager from rootManager.repoURL.sources, so when that
@@ -21,8 +25,8 @@
 #   check-app-projects.sh
 #   check-app-projects.sh --match <projects.json> <apps.json>
 #
-# projects.json: [{name, destinations: [{server, namespace}]}]; apps.json:
-# [{id, project, server, namespace}]. Prints `ok   <id>` or `FAIL <id>: ...`,
+# projects.json: [{name, destinations: [{server, name, namespace}]}]; apps.json:
+# [{id, project, server, namespace}], the server a URL or a name. Prints `ok   <id>` or `FAIL <id>: ...`,
 # never a render; exits with the number of failures, at most 255 (an exit
 # status is taken modulo 256). Needs helm, yq and jq.
 set -uo pipefail
@@ -30,22 +34,24 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/instances.sh
 source "$ROOT/scripts/lib/instances.sh"
-IN_CLUSTER=https://kubernetes.default.svc
 
 # match <projects.json> <apps.json>: one line per Application.
 match() {
   jq -r --slurpfile projects "$1" '
     def rx: "^" + (gsub("(?<c>[.+^$(){}|\\[\\]\\\\])"; "\\\(.c)") | gsub("\\*"; ".*") | gsub("\\?"; ".")) + "$";
+    def named: contains("://") | not;
     def allows($a): . as $d
-      | ((($d.server // "") as $s | $s != "" and ($a.server | test($s | rx))) or ($d.name // "") == "*")
+      | (if $a.server | named then ($d.name // "") as $n | $n != "" and ($a.server | test($n | rx))
+         else (($d.server // "") as $s | $s != "" and ($a.server | test($s | rx))) or ($d.name // "") == "*" end)
         and ($a.namespace | test(($d.namespace // "") | rx));
     .[] as $a
     | ($projects[0] | map(select(.name == $a.project)) | first) as $p
     | if $p == null then "FAIL \($a.id): project \($a.project) does not exist"
-      elif any($p.destinations[]?; ((.server // "") | startswith("!")) or ((.namespace // "") | startswith("!")))
+      elif any($p.destinations[]?; (.server, .name, .namespace) // "" | startswith("!"))
         then "FAIL \($a.id): project \($a.project) has a destination starting with !, which this check does not read"
       elif any($p.destinations[]?; allows($a)) then "ok   \($a.id)"
-      else "FAIL \($a.id): project \($a.project) allows no destination \($a.server) \($a.namespace)" end' "$2"
+      else "FAIL \($a.id): project \($a.project) allows no destination \($a.server) \($a.namespace)"
+        + (if ($a.server | named) and any($p.destinations[]?; (.name // "") == "") then ": list it by name" else "" end) end' "$2"
 }
 
 work=$(mktemp -d)
@@ -94,14 +100,14 @@ while IFS= read -r dir; do
   # Its Applications.
   prefix=$(yq '.namespacePrefix // ""' "$dir/instance.yaml")
   suffix=$(yq '.namespaceSuffix // ""' "$dir/instance.yaml")
-  server=$(yq '.destination.server // ""' "$dir/instance.yaml")
+  server=$(instance_destination "$dir")
   for tier in core tenant; do
     [ -f "$dir/$tier.yaml" ] || continue
     project=$(T="$tier" yq '.projects[strenv(T)] // ("admin-" + strenv(T))' "$dir/instance.yaml")
     yq -o=json -I=0 '.apps[] | select(.enabled == "true" or .enabled == true)' "$dir/$tier.yaml" \
       | jq -c --arg i "$instance" --arg t "$tier" --arg p "$project" --arg pre "$prefix" --arg suf "$suffix" \
-          --arg s "${server:-$IN_CLUSTER}" \
-          '{id: "\($i)/\($t)/\(.app)", project: $p, server: (.destination.server // $s), namespace: (.namespace // "\($pre)\(.app)\($suf)")}' \
+          --arg s "$server" \
+          "$entry_destination"'{id: "\($i)/\($t)/\(.app)", project: $p, server: destination($s), namespace: (.namespace // "\($pre)\(.app)\($suf)")}' \
       | jq -s -c --slurpfile have "$work/apps.json" '$have[0] + .' >"$work/more.json" && mv "$work/more.json" "$work/apps.json"
   done
 done < <(instance_dirs)

@@ -11,6 +11,11 @@ fail=0
 cat >"$work/vault.json" <<'JSON'
 {
   "mounts": ["kv", "dev"],
+  "pki": {"pki-agents": [
+    {"name": "edge", "allowed_domains": ["edge"]},
+    {"name": "prod", "allowed_domains": ["prod"]},
+    {"name": "jwt", "allow_any_name": true}
+  ]},
   "roles": [
     {"name": "app", "bound_service_account_names": ["vso"], "bound_service_account_namespaces": ["app-ns"], "policies": ["app"], "audience": "vault"},
     {"name": "any", "bound_service_account_names": ["*"], "bound_service_account_namespaces": ["*"], "policies": ["app"], "audience": "vault"},
@@ -20,6 +25,8 @@ cat >"$work/vault.json" <<'JSON'
     {"name": "glob", "bound_service_account_names": ["vso"], "bound_service_account_namespaces": ["app-ns"], "policies": ["glob"], "audience": "vault"},
     {"name": "dotted", "bound_service_account_names": ["vso"], "bound_service_account_namespaces": ["app-ns"], "policies": ["dotted"], "audience": "vault"},
     {"name": "open", "bound_service_account_names": ["vso"], "bound_service_account_namespaces": ["app-ns"], "policies": ["app"]},
+    {"name": "issuer", "bound_service_account_names": ["vso"], "bound_service_account_namespaces": ["app-ns"], "policies": ["issue"], "audience": "vault"},
+    {"name": "reader", "bound_service_account_names": ["vso"], "bound_service_account_namespaces": ["app-ns"], "policies": ["issue-read"], "audience": "vault"},
     {"name": "tokpol", "bound_service_account_names": ["vso"], "bound_service_account_namespaces": ["app-ns"], "token_policies": ["app"], "audience": "vault"}
   ],
   "jwt": {
@@ -39,6 +46,8 @@ cat >"$work/vault.json" <<'JSON'
     {"name": "commented", "rules": "# path \"kv/data/platforms/+/+/app\" {\n#   capabilities = [\"read\"]\n# }"},
     {"name": "glob", "rules": "path \"kv/data/platforms/*\" {\n  capabilities = [\"read\"]\n}"},
     {"name": "dotted", "rules": "path \"kv/data/a.b\" {\n  capabilities = [\"read\"]\n}"},
+    {"name": "issue", "rules": "path \"pki-agents/issue/edge\" { capabilities = [\"create\", \"update\"] }\npath \"pki-agents/issue/jwt\" { capabilities = [\"create\", \"update\"] }"},
+    {"name": "issue-read", "rules": "path \"pki-agents/issue/edge\" { capabilities = [\"read\"] }"},
     {"name": "dev-app", "rules": "path \"dev/data/platforms/+/tenant/app\" {\n  capabilities = [\"read\", \"list\"]\n}"},
     {"name": "dev-list", "rules": "path \"dev/data/platforms/+/tenant/app\" {\n  capabilities = [\"list\"]\n}"}
   ]
@@ -69,6 +78,13 @@ jwtauth() {
 # vss <name> <VaultAuth name> <mount> <path> -> one VaultStaticSecret
 vss() {
   printf -- '---\napiVersion: secrets.hashicorp.com/v1beta1\nkind: VaultStaticSecret\nmetadata:\n  name: %s\nspec:\n  vaultAuthRef: %s\n  mount: %s\n  path: %s\n  type: kv-v2\n' "$1" "$2" "$3" "$4"
+}
+
+# pki <name> <VaultAuth name> <mount> <role> <common name> [<alt name>] -> one VaultPKISecret
+pki() {
+  printf -- '---\napiVersion: secrets.hashicorp.com/v1beta1\nkind: VaultPKISecret\nmetadata:\n  name: %s\nspec:\n  vaultAuthRef: %s\n  mount: %s\n  role: %s\n  commonName: %s\n' "$1" "$2" "$3" "$4" "$5"
+  [ -n "${6:-}" ] && printf '  altNames: [%s]\n' "$6"
+  return 0
 }
 
 # check <label> <expected exit> <namespace> <manifests> [<expected text in the output>] [<remote instance>]
@@ -127,5 +143,16 @@ check "a jwt role cannot read the path on another mount" 1 app-ns "$(jwtauth a a
 check "a remote instance's VaultAuth on its own jwt mount passes" 0 app-ns "$(jwtauth a app vso; vss s a dev $devapp)" '' dev
 check "a remote instance's kubernetes VaultAuth is refused" 1 app-ns "$(auth a app vso)" 'logs in with the kubernetes method, which the hub runs for its own cluster only' dev
 check "a remote instance's VaultAuth on another instance's jwt mount is refused" 1 app-ns "$(jwtauth a app vso jwt-prod)" 'not jwt-dev, the mount of this instance' dev
+
+# Certificates: the PKI role, the right to ask for one, and its names.
+check "a certificate its role may ask for passes" 0 app-ns "$(auth a issuer vso; pki c a pki-agents edge edge)"
+check "a role that takes any name takes this one" 0 app-ns "$(auth a issuer vso; pki c a pki-agents jwt whatever)"
+check "a certificate from a mount that is no PKI is refused" 1 app-ns "$(auth a issuer vso; pki c a kv edge edge)" 'c asks the mount "kv" for a certificate, which is not a PKI mount of Vault (PKI mounts: pki-agents)'
+check "a PKI role Vault does not define is refused" 1 app-ns "$(auth a issuer vso; pki c a pki-agents ghost ghost)" 'c asks for a certificate of the role "ghost" of pki-agents, which Vault does not define'
+check "a certificate no policy lets it ask for is refused" 1 app-ns "$(auth a issuer vso; pki c a pki-agents prod prod)" 'role "issuer" cannot ask for pki-agents/issue/prod for c (policies: issue)'
+check "reading is not asking" 1 app-ns "$(auth a reader vso; pki c a pki-agents edge edge)" 'cannot ask for pki-agents/issue/edge'
+check "a name the PKI role does not issue is refused" 1 app-ns "$(auth a issuer vso; pki c a pki-agents edge other)" 'c asks for a certificate for other, and the role "edge" of pki-agents issues edge only'
+check "an alternative name the PKI role does not issue is refused" 1 app-ns "$(auth a issuer vso; pki c a pki-agents edge edge more)" 'asks for a certificate for more, and'
+check "a certificate whose VaultAuth is not rendered is refused" 1 app-ns "$(pki c gone pki-agents edge edge)" 'c references VaultAuth "gone", which the chart does not render'
 
 exit "$fail"

@@ -76,9 +76,9 @@ keep() {
   yq 'select(. != null and .kind != null) | (select(.kind == "Secret") | .data[], .stringData[]) = ""' "$1" >"$2"
 }
 
-# record_cluster <manifest> <server> <namespace> <app path> <CRD scopes file>:
-# what check-shared-clusters.sh reads: the app's destination in
-# <app path>.destination (an empty namespace is left out), the objects it
+# record_cluster <manifest> <cluster> <namespace> <app path> <CRD scopes file>:
+# what check-shared-clusters.sh reads: the app's destination (the cluster's name
+# or URL) in <app path>.destination (an empty namespace is left out), the objects it
 # renders without a namespace in <app path>.unnamespaced, and the scopes of its
 # CRDs added to the instance's file.
 record_cluster() {
@@ -171,7 +171,7 @@ render_claims() {
 # reports each app and records it.
 render_apps() {
   local dir="$1" mode="$2" instance values_root prefix suffix default_catalog default_server tier lines p
-  local app chart release namespace catalog revision values_path chart_path server id values out why
+  local app chart release namespace catalog revision values_path chart_path server name id values out why
   local -a params chart_args storage
   instance="${dir##*/}"
   storage_values "$dir"
@@ -181,7 +181,7 @@ render_apps() {
   prefix=$(yq '.namespacePrefix // ""' "$dir/instance.yaml")
   suffix=$(yq '.namespaceSuffix // ""' "$dir/instance.yaml")
   default_catalog=$(yq '.defaultCatalog // "git"' "$dir/instance.yaml")
-  default_server=$(yq '.destination.server // "https://kubernetes.default.svc"' "$dir/instance.yaml")
+  default_server=$(instance_destination "$dir")
   for tier in core tenant; do
     [ -f "$dir/$tier.yaml" ] || continue
     # The parameters the manager gives every app of the tier, from the
@@ -197,9 +197,18 @@ render_apps() {
     done <<<"$lines"
     # '|' separates the fields: unlike a tab it is not whitespace to read,
     # so empty fields do not collapse.
-    while IFS='|' read -r app chart release namespace catalog revision values_path chart_path server; do
+    while IFS='|' read -r app chart release namespace catalog revision values_path chart_path server name; do
       [ -n "$app" ] || continue
       id="$instance/$tier/$app"
+      if [ -z "$server" ] && [ -n "$name" ]; then
+        # The ApplicationSets of an instance that goes by server read no name,
+        # and the app would land on that server.
+        if [[ "$default_server" == *://* ]]; then
+          [ "$mode" = collect ] || fail "$id: destination.name $name has no effect: name the cluster in instance.yaml, or give the entry a destination.server"
+          continue
+        fi
+        server="$name"
+      fi
       [ -n "$namespace" ] || namespace="$prefix$app$suffix"
       [ -n "$catalog" ] || catalog="$default_catalog"
       if [ -n "$values_path" ]; then values="$values_root/$values_path"; else values="$dir/values/$tier/$app.yaml"; fi
@@ -235,7 +244,7 @@ render_apps() {
         fail "$id: $(grep -m1 -i 'error' <<<"$out" | cut -c1-240)"
       fi
     done < <(yq -r '.apps[] | select(.enabled == "true" or .enabled == true)
-      | [.app, (.chart // .app), (.releaseName // .app), (.namespace // ""), (.catalog // ""), (.targetRevision // ""), (.valuesPath // ""), (.chartPath // ""), (.destination.server // "")]
+      | [.app, (.chart // .app), (.releaseName // .app), (.namespace // ""), (.catalog // ""), (.targetRevision // ""), (.valuesPath // ""), (.chartPath // ""), (.destination.server // ""), (.destination.name // "")]
       | join("|")' "$dir/$tier.yaml")
     if [ "$mode" = check ]; then render_claims "$dir" "$tier" "$default_server"; fi
   done

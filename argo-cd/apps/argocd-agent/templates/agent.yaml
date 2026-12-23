@@ -1,4 +1,4 @@
-{{- $_ := .Values.agent.cluster | required "agent.cluster is required: this cluster's name on the hub" }}
+{{- $cluster := .Values.agent.cluster | required "agent.cluster is required: this cluster's name on the hub" }}
 {{- $host := .Values.agent.principal.host | required "agent.principal.host is required: the hub's agentPrincipal.host" }}
 {{- $argocd := index .Values "argo-cd" }}
 apiVersion: v1
@@ -104,6 +104,8 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "argocd-agent.labels" . | nindent 4 }}
+    # As the hub labels this cluster's Secret.
+    argocd-agent.argoproj-labs.io/agent-name: {{ $cluster | quote }}
 spec:
   # The hub knows one agent per cluster.
   replicas: 1

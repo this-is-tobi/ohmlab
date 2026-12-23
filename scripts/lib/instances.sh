@@ -55,6 +55,31 @@ instance_name() {
   printf '%s\n' "${name#_}"
 }
 
+# instance_destination <instance dir>: the cluster the instance's apps run on:
+# its name when an argocd-agent serves it, else its API's URL, else the URL of
+# the cluster Argo CD runs on. A name never holds "://".
+instance_destination() {
+  yq '[.destination.name, .destination.server, "https://kubernetes.default.svc"] | map(select(. != null and . != "")) | .[0]' "$1/instance.yaml"
+}
+
+# entry_destination: the jq function destination($instance), the cluster of a
+# catalogue entry whose instance runs on $instance, as the ApplicationSets
+# choose it.
+# shellcheck disable=SC2034,SC2016 # the caller's; a jq variable
+entry_destination='def destination($instance): [.destination.server, .destination.name, $instance] | map(select(. != null and . != "")) | first;'
+
+# vault_description: what check-vault-access.sh compares with, from a Vault
+# manifest among those on stdin: the KV mounts, the roles of the kubernetes
+# auth and of each jwt mount, the roles of each PKI mount, and the policies.
+vault_description() {
+  yq ea -o=json -I=0 '[select(.kind == "Vault")][0].spec.externalConfig' - \
+    | jq -c '{mounts: [.secrets[]? | select(.type == "kv") | .path],
+        pki: ([.secrets[]? | select(.type == "pki") | {(.path // .type): (.configuration.roles // [])}] | add // {}),
+        roles: [.auth[]? | select(.type == "kubernetes") | .roles[]?],
+        jwt: ([.auth[]? | select(.type == "jwt") | {(.path // .type): (.roles // [])}] | add // {}),
+        policies: (.policies // [])}'
+}
+
 # manager_render <instance dir> [<manager chart>]: the instance-manager chart
 # (default this repository's) rendered with the instance's instance.yaml. When
 # it does not render, prints the reason on stderr and returns 1.

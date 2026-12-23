@@ -139,7 +139,7 @@ check_instance() {
   local dir="$1" label="$2" enabled_only="$3" prefix suffix server tier entry app id values chart chart_path release namespace chart_dir n
   prefix=$(yq '.namespacePrefix // ""' "$dir/instance.yaml")
   suffix=$(yq '.namespaceSuffix // ""' "$dir/instance.yaml")
-  server=$(yq '.destination.server // "https://kubernetes.default.svc"' "$dir/instance.yaml")
+  server=$(instance_destination "$dir")
   for tier in core tenant; do
     [ -f "$dir/$tier.yaml" ] || continue
     while IFS= read -r entry; do
@@ -168,7 +168,7 @@ check_instance() {
         continue
       fi
       # The policies of the kyverno on the app's cluster, else the example's.
-      policies=$(S=$(jq -r --arg s "$server" '.destination.server // $s' <<<"$entry") awk -F'\t' '$1 == ENVIRON["S"] {print $2; exit}' "$work/clusters" 2>/dev/null)
+      policies=$(S=$(jq -r --arg s "$server" "$entry_destination destination(\$s)" <<<"$entry") awk -F'\t' '$1 == ENVIRON["S"] {print $2; exit}' "$work/clusters" 2>/dev/null)
       policies="${policies:-$work}"
       if check_stream "$id" "$namespace" <"$work/manifest"; then
         n=$(awk -v app="$id" '$1 == app' <<<"$KNOWN" | grep -c .)
@@ -184,7 +184,7 @@ if [ "${1:-}" = "--instances" ]; then
   INSTANCES_DIR="${2:?--instances needs a directory}"
   INSTANCES_DIR="${INSTANCES_DIR%/}"
   # The policies of each cluster that an instance runs kyverno on, with that
-  # instance's values: "<server>\t<dir>" lines.
+  # instance's values: "<name or URL>\t<dir>" lines.
   : >"$work/clusters"
   n=0
   while IFS= read -r d; do
@@ -194,7 +194,7 @@ if [ "${1:-}" = "--instances" ]; then
       n=$((n + 1))
       mkdir -p "$work/cluster-$n"
       if render_policies "$d/values/$tier/kyverno.yaml" "$work/cluster-$n"; then
-        server=$(jq -r --arg s "$(yq '.destination.server // "https://kubernetes.default.svc"' "$d/instance.yaml")" '.destination.server // $s' <<<"$entry")
+        server=$(jq -r --arg s "$(instance_destination "$d")" "$entry_destination destination(\$s)" <<<"$entry")
         printf '%s\t%s\n' "$server" "$work/cluster-$n" >>"$work/clusters"
       else
         failures=$((failures + 1))

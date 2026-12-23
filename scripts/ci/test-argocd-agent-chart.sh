@@ -73,6 +73,7 @@ refuses() {
 }
 
 render on -f "$work/on.yaml"
+expect "it says whose agent it is" on 'one("Deployment"; "argocd-agent-agent").metadata.labels["argocd-agent.argoproj-labs.io/agent-name"]' edge
 expect "what runs: a reduced Argo CD and the agent" on '[.[] | select(.kind | IN("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob")) | select(.spec.replicas != 0) | "\(.kind)/\(.metadata.name)"] | sort | join(" ")' \
   "Deployment/argocd-agent-agent Deployment/argocd-redis Deployment/argocd-repo-server Job/argocd-redis-secret-init StatefulSet/argocd-application-controller"
 expect "the CRDs of Argo CD come with it" on '[.[] | select(.kind == "CustomResourceDefinition") | .spec.names.kind] | sort | join(" ")' "AppProject Application ApplicationSet"

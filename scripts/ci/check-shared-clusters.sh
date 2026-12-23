@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instances that share a cluster do not collide: on each destination server,
+# Instances that share a cluster do not collide: on each destination cluster,
 # no two Applications deploy to one namespace (but for the cluster's own,
 # kube-system and the like, where apps of different names share it: the CNI,
 # k3s's own settings), and no two render the same
@@ -8,15 +8,15 @@
 # projects allow each instance its own namespaces only.
 #
 # Reads a render directory of render-instance.sh (RENDER_OUT): per app
-# <instance>/<tier>/<app>.destination ("<server> <namespace>"; an app recorded
+# <instance>/<tier>/<app>.destination ("<name or URL> <namespace>"; an app recorded
 # without a namespace, as the storage-claims Applications whose objects each
 # name theirs, takes none) and
 # .unnamespaced ("<Kind>/<name>" of the objects without a namespace), per
 # instance crd-scopes ("<Kind> Cluster|Namespaced" of the CRDs its apps
 # render). A kind is cluster-scoped when it is one of the API's own below or a
 # CRD of any instance declares it so; any other kind is namespaced, the
-# release's namespace taking an object that names none. Servers are compared
-# as strings: one cluster has one server string across instances.
+# release's namespace taking an object that names none. Clusters are compared
+# as strings: one cluster has one name, or one URL, across instances.
 #
 #   check-shared-clusters.sh <render dir>
 #
