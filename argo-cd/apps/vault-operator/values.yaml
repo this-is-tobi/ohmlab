@@ -152,6 +152,17 @@ vault:
     # Empty by default, so a single-cluster instance renders no jwt mounts.
     spokeClusters: []
     # - name: nonprod                # the cluster, named in errors
+    #   # The cluster runs an Argo CD agent (the argocd-agent app) and the hub's
+    #   # Argo CD names it under `clusters` with agent: true. It gets a login
+    #   # that can only ask for its own client certificate; `instances` is then
+    #   # optional. The name is the certificate's: a DNS label.
+    #   # This configuration only adds. A cluster you remove from here still logs
+    #   # in, renews its certificate and is let in by the hub, until you run
+    #   #   vault auth disable jwt-agent-<name>
+    #   #   vault delete pki-agents/roles/<name>
+    #   #   vault policy delete argocd-agent-<name>
+    #   # Its last certificate then runs out within two weeks.
+    #   agent: false
     #   # `iss` of that cluster's tokens. Default: oidcDiscoveryUrl, else
     #   # https://kubernetes.default.svc.cluster.local, the value k3s gives
     #   # every cluster, which pins nothing on its own: isolation then comes
@@ -192,6 +203,16 @@ vault:
     #     - name: keycloak
     #       namespace: dev-sso
     #       serviceAccount: vso
+    # The CA of the Argo CD agents, rendered once `host` is set: made in Vault at
+    # `mount`, its key never leaves it. It signs each agent's client certificate
+    # and what the hub's Argo CD serves them. Set it before the ohmlab chart's
+    # `agentPrincipal`, which waits for its certificates.
+    agentPrincipal:
+      # The name the agents dial, `agentPrincipal.host` of the ohmlab chart.
+      host: ""
+      mount: pki-agents
+      # The namespace of Argo CD, the same on the hub and on the clusters.
+      namespace: argocd-system
     # Each policy's rules go through tpl with two KV mounts: .systemMount, the
     # core tier's (systemMount), and .kvMount, the tenant tier's, the
     # instance's own (global.ohmlab.names.vaultMount, else ohmlab). An app reads
