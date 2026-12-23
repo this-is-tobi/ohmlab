@@ -28,6 +28,9 @@ const (
 	agentName = "argocd-agent.argoproj-labs.io/agent-name"
 	// blocklist is the ConfigMap of the certificates the principal refuses.
 	blocklist = "argocd-agent-tls-blocklist"
+	// signingKey is the VaultPKISecret of the key the principal signs the
+	// agents' logins with.
+	signingKey = "argocd-agent-jwt"
 )
 
 var (
@@ -103,4 +106,61 @@ func Block(ctx context.Context, kube kubernetes.Interface, namespace, cluster st
 		return fmt.Errorf("block the certificates of %s: %w", cluster, err)
 	}
 	return nil
+}
+
+// Blocked reports whether the principal refuses a certificate.
+func Blocked(ctx context.Context, kube kubernetes.Interface, namespace string, cert *x509.Certificate) (bool, error) {
+	cm, err := kube.CoreV1().ConfigMaps(namespace).Get(ctx, blocklist, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read the certificates the hub refuses: %w", err)
+	}
+	_, blocked := cm.Data[Fingerprint(cert)]
+	return blocked, nil
+}
+
+// EndSessions makes the principal refuse every login it has given: another key
+// to sign them, which it reads as it starts. VSO restarts it, and the agents log
+// in again.
+func EndSessions(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interface, namespace string, now time.Time) error {
+	list := func() ([]corev1.Pod, error) {
+		pods, err := kube.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/name=" + principalName})
+		if err != nil {
+			return nil, fmt.Errorf("list the pods of the hub's principal: %w", err)
+		}
+		// Evicted ones stay listed long after a rollout.
+		return slices.DeleteFunc(pods.Items, func(p corev1.Pod) bool {
+			return p.Status.Phase == corev1.PodFailed || p.Status.Phase == corev1.PodSucceeded
+		}), nil
+	}
+	before, err := list()
+	if err != nil {
+		return err
+	}
+	old := map[types.UID]bool{}
+	for _, p := range before {
+		old[p.UID] = true
+	}
+	if _, err := Renew(ctx, dyn, namespace, signingKey, now); err != nil {
+		return err
+	}
+	for {
+		pods, err := list()
+		why := "the hub's principal is not ready"
+		switch {
+		case err != nil:
+			why = err.Error()
+		case slices.ContainsFunc(pods, func(p corev1.Pod) bool { return old[p.UID] }):
+			why = "the hub's principal still runs with the old key"
+		case slices.ContainsFunc(pods, ready):
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s: %w", why, ctx.Err())
+		case <-time.After(poll):
+		}
+	}
 }

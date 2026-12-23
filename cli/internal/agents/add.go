@@ -100,7 +100,7 @@ func (a Add) Run(ctx context.Context) error {
 
 	a.UI.Info("Cluster %s: context %s, server %s", a.Cluster, a.Remote.Context, a.Remote.Server)
 	a.UI.Info("Hub: context %s, server %s, principal %s", a.Hub.Context, a.Hub.Server, s.Principal)
-	why := remote.Connected(ctx)
+	why := a.works(ctx, remote)
 	if a.DryRun {
 		return a.plan(ctx, chart, s, why)
 	}
@@ -130,6 +130,24 @@ func (a Add) Run(ctx context.Context) error {
 	a.UI.Info("%s goes through its agent, whose certificate renews itself.", a.Cluster)
 	a.oldAccess(ctx)
 	return nil
+}
+
+// works returns nil when the agent talks to the hub, else why not. Its probe
+// takes half a minute to see that the hub refuses it, which the hub's own list
+// tells at once.
+func (a Add) works(ctx context.Context, remote Remote) error {
+	if err := remote.Connected(ctx); err != nil {
+		return err
+	}
+	cert, err := remote.Certificate(ctx)
+	if err != nil || cert == nil {
+		return err
+	}
+	blocked, err := Blocked(ctx, a.Hub.Kube, a.Repository.Namespace, cert)
+	if err == nil && blocked {
+		err = errors.New("the hub refuses its certificate")
+	}
+	return err
 }
 
 // checkClusters refuses a context that is not the cluster's.
@@ -341,7 +359,7 @@ func (a Add) certificate(ctx context.Context, remote Remote, s Settings) error {
 		case onItsWay(err):
 			return fmt.Sprintf("the hub's Vault does not know the cluster (its configuration follows the Application %s): %v", vaultApp, err), nil
 		case strings.Contains(err.Error(), "status 400"):
-			return "", fmt.Errorf("the hub's Vault refuses this cluster: %w", err)
+			return "", fmt.Errorf("the hub's Vault refuses this cluster (if its publicKeys have just changed in Git, let the hub sync, then run this again): %w", err)
 		}
 		return fmt.Sprintf("the hub's Vault: %v", err), nil
 	})
@@ -365,8 +383,9 @@ func onItsWay(err error) bool {
 	return false
 }
 
-// place writes the agent's Secret. The agent follows its certificate there, but
-// reads the CA once, at its start.
+// place writes the agent's Secret, and restarts an agent that had one: it
+// follows its certificate there but reads the CA once, at its start, and a pod
+// the hub has just refused still looks ready.
 func (a Add) place(ctx context.Context, remote Remote, c vault.Issued) error {
 	secrets := a.Remote.Kube.CoreV1().Secrets(remote.Namespace)
 	data := map[string][]byte{corev1.TLSCertKey: []byte(c.Certificate), corev1.TLSPrivateKeyKey: []byte(c.PrivateKey), corev1.ServiceAccountRootCAKey: []byte(c.IssuingCA)}
@@ -381,7 +400,6 @@ func (a Add) place(ctx context.Context, remote Remote, c vault.Issued) error {
 	if err != nil {
 		return fmt.Errorf("read the Secret %s: %w", ClientSecret, err)
 	}
-	otherCA := !bytes.Equal(bytes.TrimSpace(old.Data[corev1.ServiceAccountRootCAKey]), bytes.TrimSpace(data[corev1.ServiceAccountRootCAKey]))
 	if old.Data == nil {
 		old.Data = map[string][]byte{}
 	}
@@ -391,10 +409,7 @@ func (a Add) place(ctx context.Context, remote Remote, c vault.Issued) error {
 	if _, err := secrets.Update(ctx, old, metav1.UpdateOptions{}); err != nil {
 		return fmt.Errorf("write the Secret %s: %w", ClientSecret, err)
 	}
-	if otherCA {
-		return remote.restart(ctx)
-	}
-	return nil
+	return remote.restart(ctx)
 }
 
 // arrive waits for the agent, the Applications and VSO, which come in that
@@ -402,7 +417,7 @@ func (a Add) place(ctx context.Context, remote Remote, c vault.Issued) error {
 func (a Add) arrive(ctx context.Context, remote Remote) error {
 	asked := false
 	return a.wait(ctx, func(ctx context.Context) (string, error) {
-		if err := remote.Connected(ctx); err != nil {
+		if err := a.works(ctx, remote); err != nil {
 			return err.Error(), nil
 		}
 		absent, says, err := a.applications(ctx, remote)
@@ -410,7 +425,7 @@ func (a Add) arrive(ctx context.Context, remote Remote) error {
 			return err.Error(), nil
 		}
 		if len(absent) > 0 {
-			return "the cluster has not got the Applications " + strings.Join(absent, ", "), nil
+			return "the cluster has not got the Applications " + strings.Join(absent, ", ") + says, nil
 		}
 		ours, why, err := remote.CertificateFromVSO(ctx)
 		if err != nil {

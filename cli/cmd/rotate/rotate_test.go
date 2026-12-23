@@ -23,6 +23,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 	"sigs.k8s.io/yaml"
 
+	"github.com/this-is-tobi/ohmlab/cli/internal/agents/agentstest"
 	"github.com/this-is-tobi/ohmlab/cli/internal/breakglass"
 	"github.com/this-is-tobi/ohmlab/cli/internal/rotate"
 	"github.com/this-is-tobi/ohmlab/cli/internal/ui"
@@ -49,7 +50,7 @@ func newBench(t *testing.T) *bench {
 	}
 	b.kube = fake.NewClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Namespace: breakglass.VaultNamespace, Name: breakglass.VaultSecret}, Data: data})
-	b.env = rotate.Env{Kube: b.kube, Now: time.Now, Vault: func(_ context.Context, token string) (*vault.Client, func(), error) {
+	b.env = rotate.Env{Kube: b.kube, Dynamic: agentstest.Hub(t, b.kube, nil), Now: time.Now, Vault: func(_ context.Context, token string) (*vault.Client, func(), error) {
 		c, err := vault.NewClient(vault.ClientConfig{Address: b.URL})
 		if err != nil {
 			return nil, nil, err

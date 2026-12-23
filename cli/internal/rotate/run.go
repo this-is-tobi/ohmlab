@@ -26,13 +26,17 @@ type Env struct {
 	Vault func(ctx context.Context, token string) (*vault.Client, func(), error)
 	// Nodes reaches the machines, which the cluster's API does not.
 	Nodes Nodes
-	UI    *ui.UI
-	Now   func() time.Time
+	// Agents reaches the remote clusters, which this one's API does not.
+	Agents AgentAccess
+	UI     *ui.UI
+	Now    func() time.Time
 }
 
 // Item is one secret, or one set of them, replaced together.
 type Item struct {
 	Name, Summary string
+	// OutsideBundle is set when nothing it replaces is in the break-glass bundle.
+	OutsideBundle bool
 	// Describe returns the steps Run would take here. It changes nothing.
 	Describe func(ctx context.Context, env Env) ([]string, error)
 	// Run replaces the secret. It is safe to run again after a stop.
@@ -73,6 +77,10 @@ func Run(ctx context.Context, env Env, items []Item, j *Journal, path string) er
 	if err := j.Save(path); err != nil {
 		return err
 	}
+	env.Agents.done = func(cluster string) error {
+		j.Clusters = slices.DeleteFunc(j.Clusters, func(name string) bool { return name == cluster })
+		return j.Save(path)
+	}
 	for _, it := range items {
 		if slices.Contains(j.Done, it.Name) {
 			continue
@@ -84,6 +92,9 @@ func Run(ctx context.Context, env Env, items []Item, j *Journal, path string) er
 		env.UI.Info("%s: %s", it.Name, it.Summary)
 		if err := it.Run(ctx, env); err != nil {
 			return fmt.Errorf("%s: %w", it.Name, err)
+		}
+		if it.Name == agentCertificates && len(j.Clusters) > 0 {
+			continue // an earlier run was asked for more clusters than this one
 		}
 		j.Done = append(j.Done, it.Name)
 		if err := j.Save(path); err != nil {

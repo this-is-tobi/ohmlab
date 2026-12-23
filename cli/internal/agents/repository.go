@@ -49,6 +49,7 @@ type Repository struct {
 	catalogs   map[string]yaml.Node
 	hub        hubValues
 	spoke      *spoke
+	spokes     []spoke
 	users      []string // the instances that go to the cluster
 	vaultFile  string
 	valuesFile string // where Values is, or should be
@@ -107,6 +108,9 @@ type spoke struct {
 	Issuer           string   `yaml:"issuer,omitempty"`
 	OIDCDiscoveryURL string   `yaml:"oidcDiscoveryUrl,omitempty"`
 	PublicKeys       []string `yaml:"publicKeys,omitempty"`
+	Instances        []struct {
+		Name string `yaml:"name"`
+	} `yaml:"instances,omitempty"`
 }
 
 type agentValues struct {
@@ -170,7 +174,8 @@ func ReadRepository(instancesDir, hub, cluster string) (Repository, error) {
 	if err := readYAML(r.vaultFile, &vault, true); err != nil {
 		return Repository{}, err
 	}
-	for _, s := range vault.Vault.ExternalConfig.SpokeClusters {
+	r.spokes = vault.Vault.ExternalConfig.SpokeClusters
+	for _, s := range r.spokes {
 		if s.Name == cluster {
 			r.spoke = &s
 		}
@@ -415,7 +420,7 @@ func (r Repository) sameKeys(keys Keys) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("this cluster signs with none of the keys %s has for %s. Is it the right context? If the cluster was built again, or changed its keys, replace publicKeys there with:\n%s",
+	return fmt.Errorf("this cluster signs with none of the keys %s has for %s. Is it the right context? If the cluster was built again, or changed its keys, replace publicKeys there with what follows, and let the hub sync before you run this again:\n%s",
 		r.relative(r.vaultFile), r.cluster, strings.Join(keys.PEM, ""))
 }
 
@@ -429,6 +434,21 @@ func samePEM(a, b string) bool {
 		return false
 	}
 	return bytes.Equal(one.Bytes, other.Bytes)
+}
+
+// instanceLogins sorts the logins Git gives to instances in the hub's Vault:
+// this cluster's, and the others'. One that moves between two is in both.
+func (r Repository) instanceLogins() (own, others []string) {
+	for _, s := range r.spokes {
+		for _, i := range s.Instances {
+			if s.Name == r.cluster {
+				own = append(own, instanceLogin+i.Name)
+			} else {
+				others = append(others, instanceLogin+i.Name)
+			}
+		}
+	}
+	return own, others
 }
 
 // Mentions lists what names the cluster in the repository.

@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"encoding/pem"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/this-is-tobi/ohmlab/cli/internal/vault"
 	"github.com/this-is-tobi/ohmlab/cli/internal/vault/vaulttest"
@@ -43,6 +45,60 @@ func TestARemoteSaysWhichClusterItsAgentIs(t *testing.T) {
 	got, err = Remote{Kube: fake.NewClientset(agentDeployment("prod")), Namespace: ns}.Cluster(t.Context())
 	if err != nil || got != "prod" {
 		t.Errorf("got %q and %v, want prod", got, err)
+	}
+}
+
+func TestFindTheAgentWhereverItIs(t *testing.T) {
+	elsewhere := agentDeployment("prod")
+	elsewhere.Namespace = "tools"
+	other := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "argocd-server", Namespace: "argocd"}}
+	got, name, err := Find(t.Context(), fake.NewClientset(elsewhere, other), dynamicWith())
+	if err != nil || name != "prod" || got.Namespace != "tools" || got.Kube == nil || got.Dynamic == nil {
+		t.Errorf("got %+v, %q and %v", got, name, err)
+	}
+	if _, _, err := Find(t.Context(), fake.NewClientset(other), dynamicWith()); err == nil || !strings.Contains(err.Error(), "no agent runs there") {
+		t.Errorf("without an agent: %v", err)
+	}
+	if _, _, err := Find(t.Context(), fake.NewClientset(elsewhere, agentDeployment("eu")), dynamicWith()); err == nil || !strings.Contains(err.Error(), "eu") || !strings.Contains(err.Error(), "prod") {
+		t.Errorf("with two agents: %v", err)
+	}
+}
+
+// A probe takes its time to see that the hub refuses the agent, so one good
+// answer says nothing.
+func TestConnectedForGoodNeedsAStretch(t *testing.T) {
+	poll = time.Millisecond
+	kube := fake.NewClientset(agentPod(true, ""))
+	r := Remote{Kube: kube, Namespace: ns}
+	looks := 0
+	var refused time.Time
+	kube.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		looks++
+		// Ready, then refused, then back.
+		if looks == 6 {
+			refused = time.Now()
+		}
+		return true, &corev1.PodList{Items: []corev1.Pod{*agentPod(looks < 3 || looks > 6, "")}}, nil
+	})
+	const stretch = 30 * time.Millisecond
+	if err := r.StaysConnected(t.Context(), stretch); err != nil {
+		t.Fatal(err)
+	}
+	if refused.IsZero() || time.Since(refused) < stretch {
+		t.Errorf("settled %s after the last refusal, at look %d", time.Since(refused), looks)
+	}
+
+	away := Remote{Kube: fake.NewClientset(agentPod(false, "")), Namespace: ns}
+	ctx, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer stop()
+	if err := away.StaysConnected(ctx, stretch); err == nil || !strings.Contains(err.Error(), "does not reach the hub") {
+		t.Errorf("an agent that is away: %v", err)
+	}
+	// Interrupted while all was well: there is no reason of the agent's to give.
+	ctx, stop = context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer stop()
+	if err := (Remote{Kube: fake.NewClientset(agentPod(true, "")), Namespace: ns}).StaysConnected(ctx, time.Hour); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a stretch cut short: %v", err)
 	}
 }
 
@@ -121,6 +177,18 @@ func TestRenewWaitsForAnotherCertificate(t *testing.T) {
 	got, err := Renew(t.Context(), dyn, ns, ClientSecret, time.Now())
 	if err != nil || got != "aa:02" {
 		t.Errorf("got %q and %v, want aa:02", got, err)
+	}
+}
+
+func TestSerialIsTheCertificateInUse(t *testing.T) {
+	dyn := dynamicWith(synced(pkiSecret("cluster-prod", nil), "aa:01", true, ""), pkiSecret("cluster-new", nil))
+	for name, want := range map[string]string{"cluster-prod": "aa:01", "cluster-new": ""} {
+		if got, err := Serial(t.Context(), dyn, ns, name); err != nil || got != want {
+			t.Errorf("%s: got %q and %v, want %q", name, got, err, want)
+		}
+	}
+	if _, err := Serial(t.Context(), dyn, ns, "gone"); err == nil {
+		t.Error("no certificate, and no error")
 	}
 }
 

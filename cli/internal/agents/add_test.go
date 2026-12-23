@@ -3,6 +3,7 @@ package agents
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -154,6 +155,15 @@ func (w *world) vsoTakesOver() {
 	}
 }
 
+// vsoRenews makes VSO get this certificate the next time it is asked for one.
+func (w *world) vsoRenews(cert *x509.Certificate) {
+	w.remDyn.PrependReactor("patch", pkiSecrets.Resource, func(k8stesting.Action) (bool, runtime.Object, error) {
+		w.placeCertificate(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}))
+		o := synced(pkiSecret(ClientSecret, nil), vault.SerialNumber(cert), true, "")
+		return true, o, w.remDyn.Tracker().Update(pkiSecrets, o, ns)
+	})
+}
+
 func (w *world) placeCertificate(crt []byte) {
 	w.t.Helper()
 	s := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: ClientSecret, Namespace: ns}, Type: corev1.SecretTypeTLS, Data: map[string][]byte{"tls.crt": crt, "tls.key": []byte("k"), "ca.crt": []byte("the old CA")}}
@@ -274,6 +284,50 @@ func TestAddAgainLeavesAnAgentThatWorks(t *testing.T) {
 		t.Fatalf("%v\n%s", err, &w.out)
 	}
 	w.untouched("the agent works")
+}
+
+// The agent's probe takes half a minute to see that the hub refuses it, and
+// until then the cluster looks fine.
+func TestAddReplacesACertificateTheHubRefuses(t *testing.T) {
+	w := newWorld(t)
+	w.agentRuns("prod")
+	w.vsoTakesOver()
+	remote := Remote{Kube: w.remote, Dynamic: w.remDyn, Namespace: ns}
+	refused, err := remote.Certificate(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Block(t.Context(), w.hub, ns, "prod", []*x509.Certificate{refused}); err != nil {
+		t.Fatal(err)
+	}
+	w.remote.ClearActions()
+	restarted := false
+	w.helm.Handle = func(c runner.Cmd) error {
+		if c.Args[0] != "upgrade" {
+			return w.runHelm(c)
+		}
+		restarted = slices.Contains(writes(w.remote.Actions()), "delete pods")
+		_ = w.remote.Tracker().Add(agentPod(true, ""))
+		// VSO still counts on the certificate it got, until it is asked again.
+		w.vsoRenews(w.IssueFor(t, "prod", 336*time.Hour))
+		return nil
+	}
+	if err := w.add.Run(t.Context()); err != nil {
+		t.Fatalf("%v\n%s", err, &w.out)
+	}
+	if len(w.ran()) != 1 {
+		t.Errorf("helm ran %v", w.ran())
+	}
+	if !restarted {
+		t.Error("the agent's pod stays, which looks ready whatever the hub answers")
+	}
+	now, err := remote.Certificate(t.Context())
+	if err != nil || Fingerprint(now) == Fingerprint(refused) {
+		t.Errorf("the agent still has the certificate the hub refuses (%v)", err)
+	}
+	if out := w.out.String(); !strings.Contains(out, "the hub refuses its certificate") {
+		t.Errorf("it does not say why:\n%s", out)
+	}
 }
 
 func TestAddRefusesTheWrongCluster(t *testing.T) {
@@ -498,6 +552,24 @@ func TestAddSaysWhatDidNotArrive(t *testing.T) {
 	w.add.Timeout = 300 * time.Millisecond
 	err := w.add.Run(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "prod-app") || strings.Contains(err.Error(), "other-app") {
+		t.Errorf("got %v", err)
+	}
+}
+
+// The hub may never send an Application it refuses: only its own words help.
+func TestAddSaysWhyTheHubKeepsAnApplication(t *testing.T) {
+	w := newWorld(t)
+	w.arrives = false
+	w.add.Timeout = 300 * time.Millisecond
+	o, err := w.hubDyn.Resource(applications).Namespace(ns).Get(t.Context(), "prod-app", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Object["status"] = map[string]any{"conditions": []any{map[string]any{"type": "InvalidSpecError", "message": "its project does not allow it"}}}
+	if _, err := w.hubDyn.Resource(applications).Namespace(ns).Update(t.Context(), o, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.add.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "its project does not allow it") {
 		t.Errorf("got %v", err)
 	}
 }
