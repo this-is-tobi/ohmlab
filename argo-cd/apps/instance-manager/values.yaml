@@ -90,6 +90,10 @@ namespaceSuffix: ""
 # an AppSet-generated Application orders nothing — all apps sync in parallel
 # and converge by retry.
 #
+# Not on a new cluster: a step starts only when the one before it is healthy, so
+# a first step that needs a later one's CRDs (`ohmlab`, with its Vault objects)
+# blocks them all. Turn it on once the core apps are installed.
+#
 # OPT-IN because it needs the alpha ApplicationSetProgressiveSyncs feature
 # gate on the ArgoCD instance (charts/ohmlab values set
 # `applicationsetcontroller.enable.progressive.syncs: true`) and it changes

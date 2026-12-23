@@ -51,6 +51,21 @@ argocd-agent: {{ if index . 1 }}'{{ `{{ if .destination.server }}false{{ else }}
 {{- end -}}
 
 {{/*
+How a failed sync retries. On a new cluster it waits for the API another app
+brings: ten tries, about half an hour. Each one takes the latest revision, but
+the operation keeps the sources it started with, so a new chart version or
+parameter waits for its end: never retry without a limit.
+*/}}
+{{- define "instance-manager.retry" -}}
+limit: 10
+refresh: true
+backoff:
+  duration: 30s
+  factor: 2
+  maxDuration: 3m
+{{- end -}}
+
+{{/*
 RollingSync strategy block (progressive sync). Steps come from
 .Values.progressiveSync.steps; a final catch-all step matches every wave not
 explicitly listed so no Application can be left unmatched.
