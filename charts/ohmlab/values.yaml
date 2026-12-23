@@ -383,6 +383,54 @@ rootManager:
   # `sources` when `sourcesRevision` is empty.
   targetRevision: main
 
+# The hub's side of argocd-agent: remote clusters call in with a client
+# certificate, and the hub holds no credential of theirs.
+#
+# First set vault-operator's `vault.externalConfig.agentPrincipal` (the same
+# host) and let it reach Vault: the principal waits for its certificates, and
+# argocd-server reads Redis through the principal, so the UI shows no resource
+# tree, of any app, while the principal is not running. Then turn this on with
+# `vso.enabled` and `--redis=argocd-agent-redis-proxy:6379` in
+# `argo-cd.server.extraArgs`. That flag comes and goes with this part: the
+# render refuses one without the other.
+agentPrincipal:
+  # -- Run the principal the remote clusters' agents call.
+  enabled: false
+  # -- The name they call, without a port. TLS must reach the principal: a
+  # proxy in front that ends it hides the agent's certificate.
+  host: ""
+  image:
+    repository: quay.io/argoprojlabs/argocd-agent
+    # -- The agents' version, exactly: the principal refuses any other, and a hub
+    # ahead of its agents can no longer send them the update. Before a product
+    # update that moves this tag, set the current one in your values, and remove
+    # it once every agent (`argocd-agent` in the catalog) has moved.
+    tag: v0.11.1
+  # -- trace, debug, info, warn or error.
+  logLevel: info
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  service:
+    # -- LoadBalancer gives it an address of its own; ClusterIP leaves the way
+    # in to `gateway` below or to your own proxy.
+    type: ClusterIP
+    port: 443
+    annotations: {}
+  gateway:
+    # -- Publish it with a TLSRoute on the Gateway named in `gateway` above.
+    enabled: false
+    # -- A listener of that Gateway in TLS passthrough mode for `host`
+    # (traefik's `gateway.tlsPassthroughListeners`).
+    listener: agents-passthrough
+  # -- Vault's PKI mount for the agents (vault-operator's
+  # `vault.externalConfig.agentPrincipal.mount`).
+  vaultMount: pki-agents
+
 # -- Remote clusters Argo CD deploys to, by name: `{<name>: {server: <API
 # server URL>}}`. With `vso.enabled`, each becomes the cluster Secret
 # `cluster-<name>`, written by VSO from this Argo CD's own Vault path (the

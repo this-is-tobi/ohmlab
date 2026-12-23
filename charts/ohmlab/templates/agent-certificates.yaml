@@ -1,0 +1,86 @@
+{{- /*
+What the principal presents and signs with, issued by Vault
+(vault.externalConfig.agentPrincipal in vault-operator) and renewed by VSO a
+month before the end. It reads its files at startup only, so each new one
+restarts it.
+*/}}
+{{- if and .Values.agentPrincipal.enabled .Values.vso.enabled }}
+{{- $mount := .Values.agentPrincipal.vaultMount }}
+---
+# Vault gives certificates to this service account and to no other of the
+# namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argocd-agent-vault
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultAuth
+metadata:
+  name: argocd-agent-principal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+spec:
+  method: kubernetes
+  mount: kubernetes
+  kubernetes:
+    role: argocd-agent-principal
+    serviceAccount: argocd-agent-vault
+    audiences: [vault]
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultPKISecret
+metadata:
+  name: argocd-agent-principal-tls
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+spec:
+  vaultAuthRef: argocd-agent-principal
+  mount: {{ $mount }}
+  role: principal
+  commonName: {{ .Values.agentPrincipal.host | quote }}
+  altNames: [argocd-agent-resource-proxy]
+  ttl: 2160h
+  expiryOffset: 720h
+  destination:
+    name: argocd-agent-principal-tls
+    create: true
+    type: kubernetes.io/tls
+  rolloutRestartTargets:
+  - {kind: Deployment, name: argocd-agent-principal}
+---
+# The key that signs the agents' session tokens. The certificate that comes
+# with it is of no use and is left out.
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultPKISecret
+metadata:
+  name: argocd-agent-jwt
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+spec:
+  vaultAuthRef: argocd-agent-principal
+  mount: {{ $mount }}
+  role: jwt
+  commonName: argocd-agent-jwt
+  privateKeyFormat: pkcs8
+  ttl: 8760h
+  expiryOffset: 720h
+  destination:
+    name: argocd-agent-jwt
+    create: true
+    transformation:
+      excludeRaw: true
+      excludes: [".*"]
+      templates:
+        jwt.key:
+          text: {{ `{{ get .Secrets "private_key" }}` | quote }}
+  rolloutRestartTargets:
+  - {kind: Deployment, name: argocd-agent-principal}
+{{- end }}

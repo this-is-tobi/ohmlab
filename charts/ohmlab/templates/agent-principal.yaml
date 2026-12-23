@@ -1,0 +1,333 @@
+{{- /*
+The hub's side of argocd-agent: remote clusters call in and present a client
+certificate, so the hub needs no credential of theirs and no route to them.
+argocd-server reads Redis through the principal, which answers for the remote
+clusters and passes everything else on.
+*/}}
+{{- $argocd := index .Values "argo-cd" }}
+{{- $proxyArg := "--redis=argocd-agent-redis-proxy:6379" }}
+{{- $proxied := has $proxyArg ($argocd.server.extraArgs | default list) }}
+{{- if and $proxied (not .Values.agentPrincipal.enabled) }}
+{{- fail (printf "agentPrincipal is off, and argocd-server would read Redis through it: remove `%s` from argo-cd.server.extraArgs" $proxyArg) }}
+{{- end }}
+{{- if .Values.agentPrincipal.enabled }}
+{{- $agent := .Values.agentPrincipal }}
+{{- $redis := include "argo-cd.redis.server" (index .Subcharts "argo-cd") }}
+{{- $host := $agent.host | required "agentPrincipal.host is required: the name the remote clusters call" }}
+{{- if not $proxied }}
+{{- fail (printf "agentPrincipal needs argocd-server to read Redis through it: add `%s` to argo-cd.server.extraArgs" $proxyArg) }}
+{{- end }}
+{{- if dig "redis" "tls" "enabled" false $argocd }}
+{{- fail "agentPrincipal reads Redis without TLS: it cannot be used with argo-cd.redis.tls.enabled" }}
+{{- end }}
+{{- if dig "externalRedis" "host" "" $argocd }}
+{{- fail "agentPrincipal reads the Redis this chart runs: it cannot be used with argo-cd.externalRedis" }}
+{{- end }}
+{{- if and (index $argocd "redis-ha").enabled (not (index $argocd "redis-ha").haproxy.enabled) }}
+{{- fail "agentPrincipal needs one address for Redis: set argo-cd.redis-ha.haproxy.enabled" }}
+{{- end }}
+{{- /*
+Its certificates come through VSO, so nothing of it runs before. No Service
+either: argocd-server keeps a connection for as long as it lives, and would stay
+on whatever answered first. A name that does not resolve is tried again.
+*/}}
+{{- if .Values.vso.enabled }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argocd-agent-principal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+---
+# Its informers list these over the whole cluster, whatever namespaces it
+# allows. Upstream's role can also write them everywhere: a managed agent never
+# needs that.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argocd-agent-principal
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+rules:
+- apiGroups: [argoproj.io]
+  resources: [applications, applicationsets]
+  verbs: [get, list, watch]
+- apiGroups: [""]
+  resources: [namespaces]
+  verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: argocd-agent-principal
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argocd-agent-principal
+subjects:
+- kind: ServiceAccount
+  name: argocd-agent-principal
+  namespace: {{ .Release.Namespace }}
+---
+# It records what the agents report on their Applications, removes one its
+# agent has finished deleting, and creates the ConfigMap that holds its own
+# identity. Secrets (clusters, repositories) are read only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-agent-principal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+rules:
+- apiGroups: [argoproj.io]
+  resources: [applications]
+  verbs: [get, list, watch, update, patch, delete]
+- apiGroups: [argoproj.io]
+  resources: [appprojects, applicationsets]
+  verbs: [get, list, watch]
+- apiGroups: [""]
+  resources: [secrets]
+  verbs: [get, list, watch]
+- apiGroups: [""]
+  resources: [configmaps]
+  verbs: [get, list, watch, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-agent-principal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-agent-principal
+subjects:
+- kind: ServiceAccount
+  name: argocd-agent-principal
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-agent-principal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+spec:
+  # Each agent talks to one principal, which keeps its queue in memory: two
+  # would each hold half of the agents. They reconnect about a minute after a
+  # restart, and the remote clusters keep running meanwhile.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-agent-principal
+      app.kubernetes.io/component: principal
+  template:
+    metadata:
+      labels:
+        {{- include "ohmlab.agentPrincipalLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: argocd-agent-principal
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: principal
+        image: {{ printf "%s:%s" $agent.image.repository $agent.image.tag }}
+        args: [principal]
+        env:
+        - name: ARGOCD_PRINCIPAL_NAMESPACE
+          valueFrom:
+            fieldRef: {fieldPath: metadata.namespace}
+        - {name: ARGOCD_PRINCIPAL_ALLOWED_NAMESPACES, value: {{ .Release.Namespace }}}
+        - {name: ARGOCD_PRINCIPAL_LOG_LEVEL, value: {{ $agent.logLevel | quote }}}
+        - {name: ARGOCD_PRINCIPAL_LISTEN_PORT, value: "8443"}
+        - {name: ARGOCD_PRINCIPAL_METRICS_PORT, value: "8000"}
+        - {name: ARGOCD_PRINCIPAL_HEALTH_CHECK_PORT, value: "8003"}
+        # An agent is the cluster its certificate names, and gets the
+        # Applications whose destination is that cluster, if they carry the
+        # label.
+        - {name: ARGOCD_PRINCIPAL_TLS_CLIENT_CERT_REQUIRE, value: "true"}
+        - {name: ARGOCD_PRINCIPAL_TLS_CLIENT_CERT_MATCH_SUBJECT, value: "true"}
+        - {name: ARGOCD_PRINCIPAL_AUTH, value: "mtls:subject:CN=([^,]+)"}
+        - {name: ARGOCD_PRINCIPAL_DESTINATION_BASED_MAPPING, value: "true"}
+        - {name: ARGOCD_PRINCIPAL_LABEL_SELECTOR, value: argocd-agent=true}
+        # One certificate for both of its servers; the CA in its Secret is the
+        # agents' own.
+        - {name: ARGOCD_PRINCIPAL_TLS_SERVER_CERT_PATH, value: /app/config/tls/tls.crt}
+        - {name: ARGOCD_PRINCIPAL_TLS_SERVER_KEY_PATH, value: /app/config/tls/tls.key}
+        - {name: ARGOCD_PRINCIPAL_TLS_SERVER_ROOT_CA_PATH, value: /app/config/tls/ca.crt}
+        - {name: ARGOCD_PRINCIPAL_RESOURCE_PROXY_TLS_CERT_PATH, value: /app/config/tls/tls.crt}
+        - {name: ARGOCD_PRINCIPAL_RESOURCE_PROXY_TLS_KEY_PATH, value: /app/config/tls/tls.key}
+        - {name: ARGOCD_PRINCIPAL_RESOURCE_PROXY_TLS_CA_PATH, value: /app/config/tls/ca.crt}
+        - {name: ARGOCD_PRINCIPAL_JWT_KEY_PATH, value: /app/config/jwt/jwt.key}
+        - {name: ARGOCD_PRINCIPAL_REDIS_SERVER_ADDRESS, value: {{ $redis | quote }}}
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: argocd-redis, key: auth}
+        ports:
+        - {name: principal, containerPort: 8443, protocol: TCP}
+        - {name: redis-proxy, containerPort: 6379, protocol: TCP}
+        - {name: resource-proxy, containerPort: 9090, protocol: TCP}
+        - {name: metrics, containerPort: 8000, protocol: TCP}
+        - {name: healthz, containerPort: 8003, protocol: TCP}
+        livenessProbe:
+          httpGet: {path: /healthz, port: healthz}
+          # The health server starts after the first sync of its caches.
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 5
+        readinessProbe:
+          httpGet: {path: /healthz, port: healthz}
+          periodSeconds: 10
+          timeoutSeconds: 5
+        resources:
+          {{- toYaml $agent.resources | nindent 10 }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+        - {name: tls, mountPath: /app/config/tls, readOnly: true}
+        - {name: jwt, mountPath: /app/config/jwt, readOnly: true}
+      volumes:
+      - name: tls
+        secret: {secretName: argocd-agent-principal-tls}
+      - name: jwt
+        secret: {secretName: argocd-agent-jwt}
+---
+# What the remote clusters call. TLS ends in the principal, which checks their
+# certificate: whatever stands in front must pass it through.
+apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-agent-principal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+  {{- with $agent.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $agent.service.type }}
+  selector:
+    app.kubernetes.io/name: argocd-agent-principal
+    app.kubernetes.io/component: principal
+  ports:
+  - {name: https, port: {{ $agent.service.port }}, targetPort: principal, protocol: TCP}
+{{- range list (dict "name" "argocd-agent-redis-proxy" "port" 6379 "target" "redis-proxy") (dict "name" "argocd-agent-resource-proxy" "port" 9090 "target" "resource-proxy") (dict "name" "argocd-agent-principal-metrics" "port" 8000 "target" "metrics") }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" $ | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: argocd-agent-principal
+    app.kubernetes.io/component: principal
+  ports:
+  - {name: {{ .target }}, port: {{ .port }}, targetPort: {{ .target }}, protocol: TCP}
+{{- end }}
+---
+# Its two proxies are for argocd-server alone: the first answers with what is in
+# Redis, the second acts on the remote clusters.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: argocd-agent-principal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-agent-principal
+      app.kubernetes.io/component: principal
+  policyTypes: [Ingress]
+  ingress:
+  - ports:
+    - {protocol: TCP, port: 8443}
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: argocd-server
+    ports:
+    - {protocol: TCP, port: 6379}
+    - {protocol: TCP, port: 9090}
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ .Values.networkPolicy.prometheusNamespace | default "prometheus-stack" }}
+    ports:
+    - {protocol: TCP, port: 8000}
+{{- /*
+Argo CD's chart gives the single Redis a policy that names its clients. Only
+then: a policy on a Redis without one would cut the others off.
+*/}}
+{{- if and $argocd.redis.enabled (not (index $argocd "redis-ha").enabled) (or (dig "redis" "networkPolicy" "create" false $argocd) (dig "global" "networkPolicy" "create" false $argocd)) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: argocd-agent-principal-redis
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "argo-cd.selectorLabels" (dict "context" (index .Subcharts "argo-cd") "name" $argocd.redis.name) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: argocd-agent-principal
+          app.kubernetes.io/component: principal
+    ports:
+    - {protocol: TCP, port: redis}
+{{- end }}
+{{- if $agent.gateway.enabled }}
+{{- $gatewayName := .Values.gateway.gatewayName | default (dig "ohmlab" "names" "gateway" "ohmlab-gateway" (.Values.global | default dict)) }}
+{{- $gatewayNamespace := .Values.gateway.gatewayNamespace | default "kube-system" }}
+---
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: TLSRoute
+metadata:
+  name: argocd-agent-principal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ohmlab.agentPrincipalLabels" . | nindent 4 }}
+spec:
+  parentRefs:
+  - name: {{ $gatewayName }}
+    namespace: {{ $gatewayNamespace }}
+    sectionName: {{ $agent.gateway.listener }}
+  {{- range .Values.gateway.extraParentRefs }}
+  - name: {{ .name }}
+    namespace: {{ .namespace | default $gatewayNamespace }}
+    sectionName: {{ $agent.gateway.listener }}
+  {{- end }}
+  hostnames:
+  - {{ $host | quote }}
+  rules:
+  - backendRefs:
+    - name: argocd-agent-principal
+      port: {{ $agent.service.port }}
+{{- end }}
+{{- end }}
+{{- end }}
