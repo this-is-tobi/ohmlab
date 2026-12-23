@@ -1,7 +1,7 @@
 // Package bootstrap installs an instance's bootstrap chart on its cluster:
 // the Gateway API CRDs when they are missing, Argo CD alone on an empty
-// cluster, then the whole chart. Helm does the installing; this package
-// decides what it installs, and where.
+// cluster, then the chart, without what needs an app that comes later. Helm
+// does the installing; this package decides what it installs, and where.
 package bootstrap
 
 import (

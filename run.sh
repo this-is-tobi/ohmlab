@@ -483,9 +483,16 @@ bootstrap_instance() {
     helm dependency update "$chart_ref" >/dev/null
   fi
 
+  # VSO and cert-manager arrive later, with the core apps: until then the API
+  # server knows neither their objects nor the certificates of Argo CD.
+  local later=(--set vso.enabled=false
+    --set argo-cd.server.certificate.enabled=false
+    --set argo-cd.applicationSet.certificate.enabled=false)
+
   # Phase 1: If ArgoCD CRDs don't exist yet, install the chart with only
   # ArgoCD enabled (CRDs + core components). This solves the chicken-and-egg
   # where AppProject/Application/HTTPRoute resources need CRDs from the same release.
+  # projects=null drops the projects the values name with the chart's own.
   if ! kubectl get crd applications.argoproj.io &>/dev/null; then
     log "ArgoCD CRDs not present — phase 1: installing ArgoCD components only..."
 
@@ -497,10 +504,9 @@ bootstrap_instance() {
       --create-namespace \
       --values "$values_file" \
       --set rootManager.enabled=false \
-      --set projects.core.enabled=false \
-      --set projects.tenant.enabled=false \
+      --set projects=null \
       --set gateway.enabled=false \
-      --set vso.enabled=false \
+      "${later[@]}" \
       --wait \
       --timeout 10m
 
@@ -541,7 +547,7 @@ EOF
     --create-namespace \
     --values "$values_file" \
     ${extra_args[@]+"${extra_args[@]}"} \
-    --set vso.enabled=false \
+    "${later[@]}" \
     --force-conflicts \
     --wait \
     --timeout 10m

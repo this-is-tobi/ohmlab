@@ -35,8 +35,8 @@ metadata:
 
 const (
 	dependencies = "helm dependency update /p/charts/ohmlab"
-	phase1       = "helm upgrade --install ohmlab /p/charts/ohmlab --namespace argocd-system --create-namespace --values /i/values/core/ohmlab.yaml --set rootManager.enabled=false --set projects.core.enabled=false --set projects.tenant.enabled=false --set gateway.enabled=false --set vso.enabled=false --wait --timeout 10m --kube-context ctx"
-	phase2       = "helm upgrade --install ohmlab /p/charts/ohmlab --namespace argocd-system --create-namespace --values /i/values/core/ohmlab.yaml --set vso.enabled=false --force-conflicts --wait --timeout 10m --kube-context ctx"
+	phase1       = "helm upgrade --install ohmlab /p/charts/ohmlab --namespace argocd-system --create-namespace --values /i/values/core/ohmlab.yaml --set rootManager.enabled=false --set projects=null --set gateway.enabled=false --set vso.enabled=false --set argo-cd.server.certificate.enabled=false --set argo-cd.applicationSet.certificate.enabled=false --wait --timeout 10m --kube-context ctx"
+	phase2       = "helm upgrade --install ohmlab /p/charts/ohmlab --namespace argocd-system --create-namespace --values /i/values/core/ohmlab.yaml --set vso.enabled=false --set argo-cd.server.certificate.enabled=false --set argo-cd.applicationSet.certificate.enabled=false --force-conflicts --wait --timeout 10m --kube-context ctx"
 )
 
 // bundleServer serves the Gateway API bundle and counts the requests.
@@ -109,7 +109,7 @@ func TestRerunSkipsWhatIsInstalled(t *testing.T) {
 	if hits.Load() != 0 || len(c.Applied) != 0 {
 		t.Errorf("%d fetches and %d objects applied, want none", hits.Load(), len(c.Applied))
 	}
-	want := "helm upgrade --install ohmlab oci://ghcr.io/example/charts/ohmlab --version 0.6.2 --namespace argocd-system --create-namespace --values /i/values/core/ohmlab.yaml --set vso.enabled=false --force-conflicts --wait --timeout 10m --kube-context ctx"
+	want := "helm upgrade --install ohmlab oci://ghcr.io/example/charts/ohmlab --version 0.6.2 --namespace argocd-system --create-namespace --values /i/values/core/ohmlab.yaml --set vso.enabled=false --set argo-cd.server.certificate.enabled=false --set argo-cd.applicationSet.certificate.enabled=false --force-conflicts --wait --timeout 10m --kube-context ctx"
 	if got := lines(r.Calls); !slices.Equal(got, []string{want}) {
 		t.Errorf("ran %q, want phase 2 alone: %q", got, want)
 	}
