@@ -560,6 +560,42 @@ check "storage-core-homelab: and the tier file's apps" '[{"app":"vault-operator"
 im storage-tenant-homelab -f "$work/storage.yaml"
 check "storage-tenant-homelab renders, labelled core" "core" "$(yq '.metadata.labels."ohmlab.fr/instance-scope"' "$work/storage-tenant-homelab.yaml")"
 
+# A cluster by its name goes through its argocd-agent: every Application of the
+# instance, the claims' included, names the cluster and carries the label the
+# principal selects.
+# dest <appset-file> <element-json>: name, server and label of the Application.
+dest() {
+  eval_template "$1" "[$2]" \
+    | yq -o=json -I=0 '{"name": .spec.destination.name // "", "server": .spec.destination.server // "", "agent": .metadata.labels["argocd-agent"]}' \
+    | jq -r '"\(.name)|\(.server)|\(.agent)"'
+}
+LOCAL=https://kubernetes.default.svc
+EDGE=(-f "$work/storage.yaml" --set destination.name=edge)
+for scope in core tenant; do
+  im "$scope-homelab" "${EDGE[@]}"
+  check "$scope: destination.name sends an app to that cluster, by its name" "edge||true" "$(dest "$work/$scope-homelab.yaml" '{"app":"gitea"}')"
+  check "$scope: an entry's own server wins, without the label" "|https://other:6443|false" "$(dest "$work/$scope-homelab.yaml" '{"app":"gitea","destination":{"server":"https://other:6443"}}')"
+  check "$scope: an entry's own name wins" "other||true" "$(dest "$work/$scope-homelab.yaml" '{"app":"gitea","destination":{"name":"other"}}')"
+  im "storage-$scope-homelab" "${EDGE[@]}"
+  check "$scope: the claims go to that cluster too" "edge||true" "$(dest "$work/storage-$scope-homelab.yaml" '{"apps":[],"claimsValues":{}}')"
+
+  im "$scope-homelab" -f "$work/storage.yaml"
+  check "$scope: an instance on the hub's own cluster names no cluster" "|$LOCAL|null" "$(dest "$work/$scope-homelab.yaml" '{"app":"gitea"}')"
+  im "storage-$scope-homelab" -f "$work/storage.yaml"
+  check "$scope: nor do its claims" "|$LOCAL|null" "$(dest "$work/storage-$scope-homelab.yaml" '{"apps":[],"claimsValues":{}}')"
+  im "$scope-homelab" -f "$work/storage.yaml" --set destination.server=https://remote:6443
+  check "$scope: destination.server works as before" "|https://remote:6443|null" "$(dest "$work/$scope-homelab.yaml" '{"app":"gitea"}')"
+  im "storage-$scope-homelab" -f "$work/storage.yaml" --set destination.server=https://remote:6443
+  check "$scope: and its claims follow it" "|https://remote:6443|null" "$(dest "$work/storage-$scope-homelab.yaml" '{"apps":[],"claimsValues":{}}')"
+done
+# Losing the remote, or its entry, must never delete what runs there.
+im none "${EDGE[@]}"
+check "by name: every ApplicationSet keeps the resources when it goes" "4 true" \
+  "$(yq ea -o=json -I=0 '[select(.kind == "ApplicationSet") | .spec.syncPolicy.preserveResourcesOnDeletion]' "$work/im.yaml" | jq -r '"\(length) \(all)"')"
+check "by name: no Application carries a finalizer" "0" "$(grep -c '^ *finalizers:' "$work/im.yaml")"
+refuse_msg "a cluster given twice is refused" 'destination.name "edge" and destination.server "https://remote:6443": set one' \
+  --set destination.name=edge --set destination.server=https://remote:6443
+
 # Storage refuses what it cannot run.
 S=(-f "$work/storage.yaml")
 refuse_msg "a store of another type is refused" 'storage.stores.rustfs-backups.type "external": only rustfs stores exist so far' "${S[@]}" --set storage.stores.rustfs-backups.type=external
