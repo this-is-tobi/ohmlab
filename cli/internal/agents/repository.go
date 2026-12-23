@@ -438,24 +438,29 @@ func samePEM(a, b string) bool {
 
 // instanceLogins sorts the logins Git gives to instances in the hub's Vault:
 // this cluster's, and the others'. One that moves between two is in both.
-func (r Repository) instanceLogins() (own, others []string) {
+// Those of a cluster listed without an agent stay: its instances still read
+// their secrets, and only its agent left.
+func (r Repository) instanceLogins() (own, stay, others []string) {
 	for _, s := range r.spokes {
 		for _, i := range s.Instances {
-			if s.Name == r.cluster {
-				own = append(own, instanceLogin+i.Name)
-			} else {
-				others = append(others, instanceLogin+i.Name)
+			switch login := instanceLogin + i.Name; {
+			case s.Name != r.cluster:
+				others = append(others, login)
+			case s.Agent:
+				own = append(own, login)
+			default:
+				stay = append(stay, login)
 			}
 		}
 	}
-	return own, others
+	return own, stay, others
 }
 
 // Mentions lists what names the cluster in the repository.
 func (r Repository) Mentions() []string {
 	var out []string
 	hubFile := r.relative(filepath.Join(r.Hub.Dir, "values", "core", hubApp+".yaml"))
-	if _, ok := r.hub.Clusters[r.cluster]; ok {
+	if r.hub.Clusters[r.cluster].Agent {
 		out = append(out, fmt.Sprintf("%s: clusters.%s", hubFile, r.cluster))
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.hub.Projects)) {
@@ -463,7 +468,7 @@ func (r Repository) Mentions() []string {
 			out = append(out, fmt.Sprintf("%s: projects.%s", hubFile, name))
 		}
 	}
-	if r.spoke != nil {
+	if r.spoke != nil && r.spoke.Agent {
 		out = append(out, fmt.Sprintf("%s: its entry of vault.externalConfig.spokeClusters", r.relative(r.vaultFile)))
 	}
 	for _, name := range r.users {

@@ -63,7 +63,7 @@ func (r Remove) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	theirs, unclaimed := r.instanceLogins(auths)
+	theirs, stay, unclaimed := r.instanceLogins(auths)
 
 	still := slices.ContainsFunc(declared, func(c Cluster) bool { return c.Name == r.Cluster })
 	if !still {
@@ -82,6 +82,9 @@ func (r Remove) Run(ctx context.Context) error {
 	r.UI.Info("  delete its login %s, its role %s/roles/%s and its policy %s from Vault", login, hub.Mount, r.Cluster, policy)
 	if len(theirs) > 0 {
 		r.UI.Info("  delete the logins of its instances: %s. Their apps keep the secrets they have, and get no other", strings.Join(theirs, ", "))
+	}
+	if len(stay) > 0 {
+		r.UI.Info("  its instances keep their logins: %s, as Git still lists the cluster in spokeClusters, without an agent", strings.Join(stay, ", "))
 	}
 	r.UI.Info("  block every certificate Vault has issued to it")
 	if hub.Namespace != "" {
@@ -169,23 +172,26 @@ func (r Remove) endSessions(ctx context.Context, hub Cluster) error {
 	return EndSessions(ctx, r.Hub.Kube, r.Hub.Dynamic, hub.Namespace, r.Now())
 }
 
-// instanceLogins sorts the instances' logins Vault has: this cluster's, and
-// those Git gives to none, which may be this cluster's from before.
-func (r Remove) instanceLogins(auths []string) (theirs, unclaimed []string) {
-	var own, others []string
+// instanceLogins sorts the instances' logins Vault has: this cluster's, those
+// it keeps, and those Git gives to none, which may be this cluster's from
+// before.
+func (r Remove) instanceLogins(auths []string) (theirs, stay, unclaimed []string) {
+	var own, kept, others []string
 	if r.Repository != nil {
-		own, others = r.Repository.instanceLogins()
+		own, kept, others = r.Repository.instanceLogins()
 	}
 	for _, login := range auths {
 		switch {
 		case !strings.HasPrefix(login, instanceLogin) || strings.HasPrefix(login, agentLogin) || slices.Contains(others, login):
 		case slices.Contains(own, login):
 			theirs = append(theirs, login)
+		case slices.Contains(kept, login):
+			stay = append(stay, login)
 		default:
 			unclaimed = append(unclaimed, login)
 		}
 	}
-	return theirs, unclaimed
+	return theirs, stay, unclaimed
 }
 
 // left says what this does not end.
