@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.0](https://github.com/this-is-tobi/ohmlab/compare/chart-v0.9.1...chart-v0.10.0) (2026-12-23)
+
+
+### Features
+
+* **argocd-agent:** alert when a remote cluster is away ([880e60e](https://github.com/this-is-tobi/ohmlab/commit/880e60ed29b3b056079572dc18c910751200b5df))
+* **ohmlab:** add the argocd-agent principal, off by default ([c580060](https://github.com/this-is-tobi/ohmlab/commit/c580060dcea4d0643d18c617c7b3b50cbaf5bb15))
+* **ohmlab:** declare a remote cluster that goes through an agent ([f98b344](https://github.com/this-is-tobi/ohmlab/commit/f98b344468f8c4f974f3a4e7487bac9d969139fb))
+
+
+### Bug Fixes
+
+* **argo-cd:** give the liveness probes the time argo cd's own manifests do ([11dbb8d](https://github.com/this-is-tobi/ohmlab/commit/11dbb8dc8a398131c0633f4159639a086be9f4d8))
+* **ohmlab:** create the account vso logs in as ([7bace31](https://github.com/this-is-tobi/ohmlab/commit/7bace313afa6c7ef21ee1d4669741a73f99649d7))
+
 ## [0.9.1](https://github.com/this-is-tobi/ohmlab/compare/chart-v0.9.0...chart-v0.9.1) (2026-12-22)
 
 
