@@ -507,6 +507,8 @@ Kubernetes does not support skipping a minor version, so Renovate opens one PR p
 
 Application chart versions are managed via GitOps — update the Helm chart version in the relevant `argo-cd/apps/<app>/Chart.yaml` and push. ArgoCD auto-syncs the change.
 
+One app has an order of its own: `argocd-agent`, on [remote clusters](09-topologies/50-remote-clusters.md), must run the exact version of the hub's principal, and moves [before the hub](09-topologies/50-remote-clusters.md#changing-the-agents-version).
+
 ### Releases
 
 Three parts are released from this repository, each with its own version, release PR, changelog, git tag and GitHub release:
@@ -604,6 +606,8 @@ A few apps (cert-manager, keycloak, prometheus-stack, ...) fit either tier: [`_e
 
 Per-instance values live alongside the rest of the instance metadata (`argo-cd/instances/<inst>/values/{core,tenant}/<app>.yaml`). For most setups keeping everything in a single repo is the simplest option.
 
+On a remote cluster with an agent, the cluster itself reads this repository, and its admins can: [a provider gives each customer one](09-topologies/30-service-provider.md#a-repository-per-customer).
+
 If you need to keep the chart catalog public while keeping per-instance values (which often contain hostnames, secrets references, OIDC client IDs, etc.) in a private repository, the `instance-manager` chart supports it natively:
 
 ```yaml
@@ -661,8 +665,19 @@ defaultCatalog: product
 - With an `oci://` source, `rootManager.repoURL.values` and an exact `rootManager.sourcesRevision` are required: a bundle cannot be listed for instances, and an unset version would follow the newest one. The render fails without them.
 - When `projects.<scope>.sourceRepos` is empty, an AppProject allows the `sources` and `values` repositories plus `projects.<scope>.extraSourceRepos` (a registry catalog, another bundle). A bundle is listed with its `oci://` scheme, a registry path without one. An explicit list is kept as written.
 - Bootstrap from a checkout of the product, pointing at the instance folders: `./run.sh -b <inst> -i ../<instance-repo>/argo-cd/instances`.
+- A private instance repository needs its password on the cluster before the bootstrap, as Vault comes later. Give a token that can only read it:
+
+  ```bash
+  read -rs TOKEN && export TOKEN   # paste it: it stays out of the shell's history
+  kubectl create namespace argocd-system
+  jq -n '{apiVersion: "v1", kind: "Secret",
+      metadata: {name: "repo-instances", namespace: "argocd-system", labels: {"argocd.argoproj.io/secret-type": "repository"}},
+      stringData: {type: "git", url: "https://github.com/<you>/<instance-repo>.git", username: "argocd", password: $ENV.TOKEN}}' \
+    | kubectl create -f -
+  ```
+
 - The Ansible inventory can move with the instance. Point `ANSIBLE_INVENTORY` at a directory laid out like `ansible/inventory-example`: `ANSIBLE_INVENTORY=../<instance-repo>/ansible/inventory ./run.sh -p ./ansible/install.yml`. The files the roles generate (`.k3sToken`, `.k3sCaData`, `.pihole_password`, `.wireguard_password`, and `.pi_password` from `scripts/setup-pi.sh`) are written next to that inventory, so the instance repository has to ignore them. Set `ANSIBLE_VAULT_PASSWORD_FILE` when the vault password is not `ansible/.vault_password`, and give `k3sCniChartValues` an absolute path, such as `"{{ inventory_dir }}/../../argo-cd/instances/<inst>/values/core/cilium.yaml"`.
-- An instance repository runs the product's checks on its pull requests by calling `.github/workflows/validate-instance.yml` of the product, with `ref` (the product revision it consumes), `product-repository` and `instances-path`. The checks are that every top-level values key reaches a chart (Helm drops one that names no dependency and is read by no template, without a word), Vault access, the VaultSeed objects and that they seed every key an app reads, VSO isolation, that each Application's project allows its destination and that the root manager can read its chart, a render of every app the instance enables with its values (`scripts/ci/render-instance.sh`), and that instances sharing a cluster do not collide. With `k3s-vars-path` (the inventory's `group_vars/k3s.yml`, for instances that share one cluster) it also checks that CoreDNS has one owner: the chart's `coredns.enabled` and `k3sBundledCoreDns` agree. The product can call the same workflow on an instance repository (`instance-repository`, `instance-ref`) to check its own changes against that instance before they merge. With `base-ref` (a pull request's base), it renders the instance from both revisions and fails when the change would delete or rename an object on that instance's cluster; objects whose content changes are listed in the job summary, which is where a renamed Vault mount or Keycloak realm shows.
+- An instance repository runs the product's checks on its pull requests by calling `.github/workflows/validate-instance.yml` of the product, with `ref` (the product revision it consumes), `product-repository` and `instances-path`. The checks are that every top-level values key reaches a chart (Helm drops one that names no dependency and is read by no template, without a word), Vault access, the VaultSeed objects and that they seed every key an app reads, VSO isolation, that each Application's project allows its destination and its sources, that the root manager can read its chart, that a remote cluster with an agent has both of its ends, a render of every app the instance enables with its values (`scripts/ci/render-instance.sh`), and that instances sharing a cluster do not collide. With `k3s-vars-path` (the inventory's `group_vars/k3s.yml`, for instances that share one cluster) it also checks that CoreDNS has one owner: the chart's `coredns.enabled` and `k3sBundledCoreDns` agree. The product can call the same workflow on an instance repository (`instance-repository`, `instance-ref`) to check its own changes against that instance before they merge. With `base-ref` (a pull request's base), it renders the instance from both revisions and fails when the change would delete or rename an object on that instance's cluster; objects whose content changes are listed in the job summary, which is where a renamed Vault mount or Keycloak realm shows.
 
 ### Sync waves
 

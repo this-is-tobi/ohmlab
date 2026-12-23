@@ -304,7 +304,7 @@ Not drilled yet. On a new cluster, with the [break-glass bundle](#break-glass-bu
    ```
 
 3. Copy each bucket back: `rclone copy crypt:<bucket> store:<bucket> --ca-cert <store CA>`. The replica is versioned, so a bucket can also come back as it was at a time before a bad copy or a deletion, up to the cloud's 30 days of noncurrent versions: add `--s3-version-at <RFC 3339 time>`, which applies to the `replica` remote under `crypt`.
-4. Restore Vault, then each Postgres cluster, as in [Restoring](#restoring).
+4. Restore Vault, then each Postgres cluster, as in [Restoring](#restoring). If this cluster is the hub of [remote clusters](09-topologies/50-remote-clusters.md#when-something-is-away), their agents come back once Vault is there, but the certificates you had blocked are accepted again: that page says what to run.
 5. Resume the job once its Secret, `<release>-replica-crypt`, holds the bundle's passwords and `prefix` again, which restoring Vault brings back. With the ones a new cluster generates, it would write a second copy that the bundle does not open. A Vault snapshot older than a [rotation](#new-passwords) brings back the replaced passwords and their prefix: compare with the bundle, and write its values to the Vault path (`…/<store app>/replica-crypt`) if they differ.
 
 ## Not there yet

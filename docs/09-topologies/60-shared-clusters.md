@@ -19,7 +19,7 @@ flowchart TB
 
 ## The cluster layer
 
-A cluster-scoped object has one owner, and an Application that renders it would take it from any other: one instance per cluster runs the apps whose objects are cluster-wide (cert-manager, the ingress controller, the Vault Secrets Operator, CloudNativePG, Kyverno, monitoring), in its core tier. The other instances of the cluster run their apps in their tenant tier and rely on it.
+A cluster-scoped object has one owner, and an Application that renders it would take it from any other: one instance per cluster runs the apps whose objects are cluster-wide (cert-manager, the ingress controller, the Vault Secrets Operator, CloudNativePG, Kyverno, monitoring, and on a remote cluster the hub's agent, `argocd-agent`), in its core tier. The other instances of the cluster run their apps in their tenant tier and rely on it.
 
 Apps that render cluster-scoped objects named after their release cannot run twice on one cluster either, whatever the instance: the personal Argo CD, Argo Workflows, the Actions Runner Controller, homepage and every operator. Run them on a cluster where they are alone.
 
@@ -48,4 +48,4 @@ The instances of one cluster share one trust domain. Give an instance a cluster 
 
 ## What CI checks
 
-`check-shared-clusters.sh` reads the render of every instance and refuses, on each cluster, two Applications with one namespace (a namespace of the cluster itself, `kube-system` and the like, is shared by apps of different names: the CNI, the k3s app) and two that render one cluster-scoped object (a kind the API serves cluster-wide, or that a CRD of any instance declares so). It compares clusters by their server string, so give each cluster one ([one server string per cluster](50-remote-clusters.md#one-server-string-per-cluster)).
+`check-shared-clusters.sh` reads the render of every instance and refuses, on each cluster, two Applications with one namespace (a namespace of the cluster itself, `kube-system` and the like, is shared by apps of different names: the CNI, the k3s app) and two that render one cluster-scoped object (a kind the API serves cluster-wide, or that a CRD of any instance declares so). It compares clusters by their name or, for one the hub reaches with a token, their server string: give each cluster one ([one server string per cluster](50-remote-clusters.md#one-server-string-per-cluster)).
