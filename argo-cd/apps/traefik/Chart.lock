@@ -1,9 +1,9 @@
 dependencies:
 - name: traefik
   repository: https://traefik.github.io/charts
-  version: 43.3.1
+  version: 43.4.0
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
   version: 2.4.2
-digest: sha256:60669462f973ec4751503021df0fa4d0f0e7f6d073d0d4352a3fd50fb8b8b9f6
-generated: "2026-12-18T09:37:26.238359432Z"
+digest: sha256:22ed53a5382d47ec22421f276ae25339583e5b439291f66f5fe2bc1d009a4ead
+generated: "2026-12-24T16:46:45.628967743Z"
