@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.32.1](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.32.0...catalog-v0.32.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update helm release coder to v2.40.4 ([18d40e9](https://github.com/this-is-tobi/ohmlab/commit/18d40e94702c0b5ce37d7da617695c2dd23f9af9))
+* **deps:** update helm release loki to v22.6.1 ([ecc73e4](https://github.com/this-is-tobi/ohmlab/commit/ecc73e4c6633b05f8633314709afe4f94d9c943f))
+* **deps:** update helm release loki to v22.7.0 ([d0485ae](https://github.com/this-is-tobi/ohmlab/commit/d0485ae75cf1af6ebb1881ae083289f1d46319b7))
+* **deps:** update helm release traefik to v43.4.0 ([50c99c9](https://github.com/this-is-tobi/ohmlab/commit/50c99c924b1d4b20b424e3fad12cd858f1600789))
+* **deps:** update kube-prometheus-stack docker tag to v96.9.5 ([13a51d7](https://github.com/this-is-tobi/ohmlab/commit/13a51d7095d7dcdc3cabcf969f045e471cb4cb62))
+* **deps:** update valkey docker tag to v0.28.2 ([86e5316](https://github.com/this-is-tobi/ohmlab/commit/86e5316f2134a2df4693391f9d295aa1542db43c))
+
 ## [0.32.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.31.0...catalog-v0.32.0) (2026-12-23)
 
 
