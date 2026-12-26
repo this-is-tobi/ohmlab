@@ -1,0 +1,52 @@
+name: Cache
+
+# The Go caches pull requests start from. A run restores what its own pull
+# request or main has saved, and ci.yml runs on pull requests only: with nothing
+# saved here, each of them compiles the CLI's dependencies again, and saves a
+# cache no other one can read.
+#
+# It compiles and tests nothing. setup-go names a cache after the runner image,
+# Go's version and cli/go.sum, and never replaces one: a run that finds it saves
+# nothing. The daily run is for a new image, which no push announces, and for a
+# cache GitHub removed.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/cache.yml
+      - cli/go.mod
+      - cli/go.sum
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: cache
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # For lint-go, test-go and govulncheck, on the shared workflows' own image.
+  # `-exec=true` builds each test binary and hands it to `true`: no test runs,
+  # and Go records no result.
+  checks:
+    uses: this-is-tobi/github-workflows/.github/workflows/test-go.yml@v0
+    permissions:
+      contents: read
+    with:
+      WORKING_DIRECTORY: cli
+      TEST_COMMAND: go vet ./... && go test -race -exec=true ./... && go tool setup-envtest version
+
+  # For the jobs that build the CLI to use it, on ubuntu-latest: another image,
+  # so another cache.
+  cli:
+    uses: this-is-tobi/github-workflows/.github/workflows/test-go.yml@v0
+    permissions:
+      contents: read
+    with:
+      WORKING_DIRECTORY: cli
+      RUNS_ON: '["ubuntu-latest"]'
+      TEST_COMMAND: go build ./... && CGO_ENABLED=0 go build ./... && go generate ./api/...
