@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.32.2](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.32.1...catalog-v0.32.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** update backup-utils docker tag to v2.6.6 ([912003b](https://github.com/this-is-tobi/ohmlab/commit/912003bb5b7bd2a3cef6999bf7cc7c8dc73dd71c))
+* **deps:** update helm release argo-cd to v10.20.14 ([3da6c4c](https://github.com/this-is-tobi/ohmlab/commit/3da6c4c300ea003caa6a06b4660b3d89a35ce956))
+* **deps:** update helm release loki to v22.8.0 ([52fbf30](https://github.com/this-is-tobi/ohmlab/commit/52fbf309984d1ecb9852e1ffc4172663a294efb4))
+* **deps:** update homepage docker tag to v0.4.2 ([ac821da](https://github.com/this-is-tobi/ohmlab/commit/ac821dae0e95470ec7a6321328c82bab0e93f3f7))
+* **deps:** update kube-prometheus-stack docker tag to v96.11.0 ([81ca75d](https://github.com/this-is-tobi/ohmlab/commit/81ca75ddc707c622a51e32586ce08e5c0f04f760))
+* **deps:** update system-upgrade-controller docker tag to v0.1.4 ([496baf5](https://github.com/this-is-tobi/ohmlab/commit/496baf5f28a47e31c7ccfa4b72714fa56c6a60f1))
+* **deps:** update vso-utils docker tag to v2.4.3 ([cd8a10c](https://github.com/this-is-tobi/ohmlab/commit/cd8a10c43909bb2afc3f56a1e8f23b25b2781d73))
+
 ## [0.32.1](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.32.0...catalog-v0.32.1) (2026-12-25)
 
 
