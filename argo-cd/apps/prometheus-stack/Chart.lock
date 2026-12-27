@@ -10,9 +10,9 @@ dependencies:
   version: 0.9.0
 - name: loki
   repository: https://grafana-community.github.io/helm-charts
-  version: 22.7.0
+  version: 22.8.0
 - name: alloy
   repository: https://grafana.github.io/helm-charts
   version: 1.17.0
-digest: sha256:e351db1ab132b9eff627088181ed4e3d9a823555c06cacaca6fbd7eaf7f3beaf
-generated: "2026-12-26T16:35:00.529069943Z"
+digest: sha256:f077b5ab234f1b48f13083110a033c97b3e83653040192fcc2d3c426302cfdf3
+generated: "2026-12-27T16:00:21.960968403Z"
