@@ -1,6 +1,6 @@
 dependencies:
 - name: homepage
   repository: oci://ghcr.io/this-is-tobi/charts
-  version: 0.4.1
-digest: sha256:d4c3561d5857891d956c72dbd10f44a3591a747c4ce0921ffda2e9152b392d99
-generated: "2026-12-17T23:10:33.19187755Z"
+  version: 0.4.2
+digest: sha256:0f26c14e1bd5d5a8208bb891e74a7241dec1be62c4ad512d3b9c4c6150c07d61
+generated: "2026-12-27T15:58:59.025714734Z"
