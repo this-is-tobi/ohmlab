@@ -10,6 +10,6 @@ dependencies:
   version: 0.9.0
 - name: vso-utils
   repository: oci://ghcr.io/this-is-tobi/charts
-  version: 2.4.2
-digest: sha256:afeb52e9b348a105083f427e365373562b7a319607826c979e93a624e752f5ae
-generated: "2026-12-25T23:03:49.052382871Z"
+  version: 2.4.3
+digest: sha256:e3d1c2b6f3168f94f6a50acc75ba6f2972292b8be1ba5823f7847481409b47ba
+generated: "2026-12-27T16:13:48.084092266Z"
