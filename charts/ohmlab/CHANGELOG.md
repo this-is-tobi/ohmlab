@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.1](https://github.com/this-is-tobi/ohmlab/compare/chart-v0.10.0...chart-v0.10.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** update helm release argo-cd to v10.20.14 ([3da6c4c](https://github.com/this-is-tobi/ohmlab/commit/3da6c4c300ea003caa6a06b4660b3d89a35ce956))
+* **deps:** update vso-utils docker tag to v2.4.3 ([cd8a10c](https://github.com/this-is-tobi/ohmlab/commit/cd8a10c43909bb2afc3f56a1e8f23b25b2781d73))
+
 ## [0.10.0](https://github.com/this-is-tobi/ohmlab/compare/chart-v0.9.1...chart-v0.10.0) (2026-12-23)
 
 
