@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.33.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.32.2...catalog-v0.33.0) (2026-12-29)
+
+
+### Features
+
+* **deps:** update docker.gitea.com/gitea docker tag to v29 ([4833017](https://github.com/this-is-tobi/ohmlab/commit/4833017b9ca6dc5f637421da6ce6a2e5633d7854))
+
+
+### Bug Fixes
+
+* **deps:** update cnpg postgres images ([9433613](https://github.com/this-is-tobi/ohmlab/commit/9433613ac6ea302c9f06bd9923c4a62576572625))
+* **deps:** update helm release loki to v22.8.1 ([8de601a](https://github.com/this-is-tobi/ohmlab/commit/8de601adfe2efa009effa666182f81375c7ae302))
+* **deps:** update kube-prometheus-stack docker tag to v96.11.2 ([8a79c39](https://github.com/this-is-tobi/ohmlab/commit/8a79c39269461a34c3fb3845d0ec1d6e9a429871))
+
 ## [0.32.2](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.32.1...catalog-v0.32.2) (2026-12-27)
 
 
