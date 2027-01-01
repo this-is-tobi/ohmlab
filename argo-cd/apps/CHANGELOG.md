@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.33.1](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.33.0...catalog-v0.33.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** update etcd docker tag to v0.9.4 ([a1e3123](https://github.com/this-is-tobi/ohmlab/commit/a1e3123e6de3e7ef7a05b5e4eb6e015dabdf3335))
+* **deps:** update helm release loki to v22.8.4 ([bc27d29](https://github.com/this-is-tobi/ohmlab/commit/bc27d291f234f1f704f4889789056c299f7d6b3c))
+* **deps:** update keycloak docker tag to v0.24.6 ([c9c0628](https://github.com/this-is-tobi/ohmlab/commit/c9c062899a75689fb5f3389ebcc7293a636bf52a))
+* **deps:** update valkey docker tag to v0.28.4 ([4859720](https://github.com/this-is-tobi/ohmlab/commit/4859720941e6cbd01f67e138571ebe6d3aeb8972))
+
 ## [0.33.0](https://github.com/this-is-tobi/ohmlab/compare/catalog-v0.32.2...catalog-v0.33.0) (2026-12-29)
 
 
